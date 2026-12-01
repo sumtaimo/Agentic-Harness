@@ -530,7 +530,8 @@ function nearestModel(profile, tier, source) {
 export function supportsModelListing(profile) {
   if (!profile) return false;
   if (Array.isArray(profile.modelsCommand) && profile.modelsCommand.length) return true;
-  const base = path.basename(String(profile.binary || '')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+  // path.win32.basename handles both "\" and "/" so a Windows path such as C:\tools\agy.exe works on Linux/macOS too.
+  const base = path.win32.basename(String(profile.binary || '')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
   return base === 'agy';
 }
 
