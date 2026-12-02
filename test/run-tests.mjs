@@ -73,6 +73,7 @@ delete env.HARNESS_WORKER;
 delete env.HARNESS_WORKER_ID;
 delete env.HARNESS_WORKER_READONLY;
 delete env.HARNESS_WORKER_FILES;
+delete env.HARNESS_WORKER_NO_TESTS;
 delete env.ANTIGRAVITY_AGENT;
 delete env.CLAUDECODE;
 delete env.CLAUDE_CODE_ENTRYPOINT;
@@ -7587,6 +7588,177 @@ await test('v1.0.49 multi-editor runtime guards: Antigravity .agents/hooks.json,
   fs.writeFileSync(path.join(proj, '.agents', 'hooks.json'), JSON.stringify({ 'agentic-harness': { enabled: false, PreToolUse: [] } }));
   const docBad = node(proj, ['.harness/doctor.mjs']);
   assert(/\.agents\/hooks\.json is missing or has disabled hook/.test(docBad.stdout), docBad.stdout);
+});
+
+await test('v1.0.50 multi-agent execution hardening: role-less HARNESS_WORKER_FILES & HARNESS_WORKER_NO_TESTS, tracked out-of-scope revert, useGitWorktrees=auto, read-only/orchestrator/unassigned-lead hook blocks, shell-write attribution, and multi-lead role-simulation warnings', async () => {
+  const PASS = 'node -e "process.exit(0)"';
+
+  // 1. Headless worker env propagation: role-less worker gets HARNESS_WORKER_FILES, non-QA worker in QA swarm gets HARNESS_WORKER_NO_TESTS=1, QA worker does not
+  const d1 = sandbox();
+  fs.mkdirSync(path.join(d1, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(d1, 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(d1, '.gitignore'), '.mock-prompts/\n.harness/\n');
+  fs.writeFileSync(path.join(d1, 'src/a.js'), 'exports.a = 0;\n');
+  fs.writeFileSync(path.join(d1, 'src/untouched.js'), 'exports.keep = true;\n');
+  fs.writeFileSync(path.join(d1, 'src/pre-dirty.js'), 'exports.user = 1;\n');
+  fs.writeFileSync(path.join(d1, 'tests/a.test.js'), 'exports.t = 0;\n');
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: d1 });
+  spawnSync('git', ['add', '-A'], { cwd: d1 });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'seed'], { cwd: d1 });
+  // Simulate a pre-existing user edit on src/pre-dirty.js (must NEVER be reverted by stray-tracked guard)
+  fs.writeFileSync(path.join(d1, 'src/pre-dirty.js'), 'exports.user = 2;\n');
+
+  // Role-less worker edits its assigned file AND also modifies an existing tracked file outside targetFiles (src/untouched.js)
+  drop(d1, {
+    id: 'v50-roleless-stray', title: 'Roleless scope + tracked stray revert',
+    verifyCmd: PASS,
+    subtasks: [{
+      id: 'w-roleless',
+      targetFiles: ['src/a.js'],
+      prompt: 'WRITE src/a.js exports.a = 1;\nWRITE src/untouched.js exports.keep = false;'
+    }]
+  });
+  let r = runOnce(d1);
+  assert(r.status === 0, r.stdout + r.stderr);
+  const wEnv = json(path.join(d1, '.mock-prompts', 'w-roleless.env.json'));
+  assert(wEnv.HARNESS_WORKER === '1' && JSON.stringify(JSON.parse(wEnv.HARNESS_WORKER_FILES || '[]')) === JSON.stringify(['src/a.js']), `role-less worker must receive HARNESS_WORKER_FILES: ${JSON.stringify(wEnv)}`);
+  assert(wEnv.HARNESS_WORKER_NO_TESTS === null, 'single role-less worker without QA should not set HARNESS_WORKER_NO_TESTS');
+  assert(fs.readFileSync(path.join(d1, 'src/a.js'), 'utf8').trim() === 'exports.a = 1;', 'in-scope file must stay updated');
+  assert(fs.readFileSync(path.join(d1, 'src/untouched.js'), 'utf8').trim() === 'exports.keep = true;', 'out-of-scope tracked file modification must be reverted cleanly');
+  assert(fs.readFileSync(path.join(d1, 'src/pre-dirty.js'), 'utf8').trim() === 'exports.user = 2;', 'pre-existing user dirty edit must be preserved untouched');
+  assert(log(d1).some((e) => e.phase === '2_SCOPE_VIOLATION' && e.reverted === true && (e.blocked || []).includes('src/untouched.js')), 'telemetry must log 2_SCOPE_VIOLATION revert for tracked file');
+
+  // Swarm with DEV_ENGINEER + QA_AUDITOR: DEV gets HARNESS_WORKER_NO_TESTS=1, QA does not
+  drop(d1, {
+    id: 'v50-qa-isolation', title: 'QA test isolation env propagation',
+    verifyCmd: PASS,
+    subtasks: [
+      { id: 'w-dev', role: 'DEV_ENGINEER', targetFiles: ['src/a.js'], prompt: 'WRITE src/a.js exports.a = 2;' },
+      { id: 'w-qa', role: 'QA_AUDITOR', targetFiles: ['tests/a.test.js'], prompt: 'WRITE tests/a.test.js exports.t = 2;' }
+    ]
+  });
+  r = runOnce(d1);
+  assert(r.status === 0, r.stdout + r.stderr);
+  const devEnv = json(path.join(d1, '.mock-prompts', 'w-dev.env.json'));
+  const qaEnv = json(path.join(d1, '.mock-prompts', 'w-qa.env.json'));
+  assert(devEnv.HARNESS_WORKER_NO_TESTS === '1' && JSON.stringify(JSON.parse(devEnv.HARNESS_WORKER_FILES || '[]')) === JSON.stringify(['src/a.js']), JSON.stringify(devEnv));
+  assert(qaEnv.HARNESS_WORKER_NO_TESTS === null && JSON.stringify(JSON.parse(qaEnv.HARNESS_WORKER_FILES || '[]')) === JSON.stringify(['tests/a.test.js']), JSON.stringify(qaEnv));
+
+  // 2. useGitWorktrees: "auto" isolates parallel >1-worker swarms in separate git worktrees, keeps 1-worker in-place, and skips cleanly on dirty targets
+  const dAuto = sandbox();
+  const cfgAuto = json(path.join(dAuto, '.harness', 'config.json'));
+  cfgAuto.useGitWorktrees = 'auto';
+  fs.writeFileSync(path.join(dAuto, '.harness', 'config.json'), JSON.stringify(cfgAuto, null, 2));
+  fs.mkdirSync(path.join(dAuto, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dAuto, '.gitignore'), '.mock-prompts/\n.harness/\n');
+  fs.writeFileSync(path.join(dAuto, 'src/p1.js'), 'exports.p1 = 0;\n');
+  fs.writeFileSync(path.join(dAuto, 'src/p2.js'), 'exports.p2 = 0;\n');
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: dAuto });
+  spawnSync('git', ['add', '-A'], { cwd: dAuto });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'seed'], { cwd: dAuto });
+
+  const normDir = (p) => { try { p = fs.realpathSync.native(p); } catch { p = path.resolve(p); } return process.platform === 'win32' ? p.toLowerCase() : p; };
+  // Single worker stays in-place (cwd === dAuto)
+  drop(dAuto, {
+    id: 'v50-auto-single', title: 'Auto worktree single worker',
+    verifyCmd: PASS,
+    subtasks: [{ id: 'w-one', targetFiles: ['src/p1.js'], prompt: 'WRITE src/p1.js exports.p1 = 1;' }]
+  });
+  assert(runOnce(dAuto).status === 0);
+  const oneEnv = json(path.join(dAuto, '.mock-prompts', 'w-one.env.json'));
+  assert(normDir(oneEnv.cwd) === normDir(dAuto), `single worker under useGitWorktrees=auto must run in-place: ${oneEnv.cwd}`);
+
+  // Clean commit, then 2 parallel workers must each get distinct worktree cwds!
+  spawnSync('git', ['add', '-A'], { cwd: dAuto });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'clean'], { cwd: dAuto });
+  drop(dAuto, {
+    id: 'v50-auto-parallel', title: 'Auto worktree parallel swarm',
+    verifyCmd: PASS,
+    subtasks: [
+      { id: 'wp1', targetFiles: ['src/p1.js'], prompt: 'WRITE src/p1.js exports.p1 = 2;' },
+      { id: 'wp2', targetFiles: ['src/p2.js'], prompt: 'WRITE src/p2.js exports.p2 = 2;' }
+    ]
+  });
+  r = runOnce(dAuto);
+  assert(r.status === 0, r.stdout + r.stderr);
+  const wp1Env = json(path.join(dAuto, '.mock-prompts', 'wp1.env.json'));
+  const wp2Env = json(path.join(dAuto, '.mock-prompts', 'wp2.env.json'));
+  assert(normDir(wp1Env.cwd) !== normDir(dAuto) && normDir(wp2Env.cwd) !== normDir(dAuto) && normDir(wp1Env.cwd) !== normDir(wp2Env.cwd),
+    `parallel swarm under useGitWorktrees=auto must isolate workers in separate worktrees: ${wp1Env.cwd} vs ${wp2Env.cwd}`);
+  assert(log(dAuto).some((e) => e.phase === 'WORKTREE_AUTO_ENABLED'), 'telemetry must log WORKTREE_AUTO_ENABLED');
+
+  // Dirty target file under useGitWorktrees=auto falls back safely to in-place instead of failing
+  fs.writeFileSync(path.join(dAuto, 'src/p1.js'), 'exports.p1 = 99;\n');
+  drop(dAuto, {
+    id: 'v50-auto-dirty', title: 'Auto worktree dirty fallback',
+    verifyCmd: PASS,
+    subtasks: [
+      { id: 'wd1', targetFiles: ['src/p1.js'], prompt: 'WRITE src/p1.js exports.p1 = 3;' },
+      { id: 'wd2', targetFiles: ['src/p2.js'], prompt: 'WRITE src/p2.js exports.p2 = 3;' }
+    ]
+  });
+  r = runOnce(dAuto);
+  assert(r.status === 0, r.stdout + r.stderr);
+  assert(log(dAuto).some((e) => e.phase === 'WORKTREE_AUTO_SKIPPED'), 'dirty targets under useGitWorktrees=auto must log WORKTREE_AUTO_SKIPPED and run safely');
+
+  // 3. Installed project PreToolUse hardening: read-only agents, orchestrator, unassigned leads, HARNESS_WORKER_NO_TESTS, shell-write attribution, and multi-lead role-simulation warnings
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-v1050-'));
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: proj });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: proj });
+  fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'p50', private: true, scripts: { test: PASS } }));
+  assert(node(REPO, ['install.mjs', proj, '--no-auto-assign', '--no-skills']).status === 0);
+
+  const callClaude = (tool, input, extra = {}, extraEnv = {}) => spawnSync(process.execPath, ['.harness/hook-guard.mjs'], {
+    cwd: proj, input: JSON.stringify({ tool_name: tool, tool_input: input, ...extra }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: proj, ...extraEnv }
+  });
+  const callAgy = (name, args, extra = {}, extraEnv = {}) => {
+    const res = spawnSync(process.execPath, ['../.harness/hook-guard.mjs', '--agy'], {
+      cwd: path.join(proj, '.agents'),
+      input: JSON.stringify({ hookEventName: 'PreToolUse', cwd: proj, workspacePaths: [proj], toolCall: { id: 't1', name, args }, ...extra }),
+      encoding: 'utf8', env: { ...env, ...extraEnv }
+    });
+    assert(res.status === 0, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+
+  // HARNESS_WORKER_NO_TESTS=1 blocks test edits pre-tool even if HARNESS_WORKER_FILES is broad (src/**)
+  assert(callAgy('write_file', { Path: path.join(proj, 'src/app.test.js') }, {}, { HARNESS_WORKER: '1', HARNESS_WORKER_FILES: JSON.stringify(['src/**']), HARNESS_WORKER_NO_TESTS: '1' }).decision === 'deny', 'HARNESS_WORKER_NO_TESTS must block src/app.test.js');
+  assert(callAgy('write_file', { Path: path.join(proj, 'src/app.js') }, {}, { HARNESS_WORKER: '1', HARNESS_WORKER_FILES: JSON.stringify(['src/**']), HARNESS_WORKER_NO_TESTS: '1' }).decision === 'allow', 'HARNESS_WORKER_NO_TESTS must allow non-test src/app.js');
+
+  // Brief + assign lead-dev and lead-qa
+  const br = node(proj, ['.harness/visible.mjs', 'brief', '--goal', 'Build feature and tests', '--editor', 'antigravity', '--check', PASS]);
+  const rid = (br.stdout.match(/^RUN_ID=(\S+)/m) || [])[1];
+  assert(node(proj, ['.harness/visible.mjs', 'assign', rid, JSON.stringify({
+    interfaceContract: 'export const x = 1',
+    assignments: [
+      { lead: 'lead-dev', goal: 'implement', files: ['src/app.js'] },
+      { lead: 'lead-qa', goal: 'test', files: ['tests/app.test.js'] }
+    ]
+  })]).status === 0);
+
+  // Read-only agents (reviewer, security), orchestrator, and unassigned lead (lead-ba) MUST be denied from editing assigned files
+  assert(callClaude('Write', { file_path: 'src/app.js' }, { agent_name: 'reviewer' }).status === 2, 'reviewer must be hard-denied from editing files');
+  assert(callAgy('edit_file', { Path: path.join(proj, 'src/app.js') }, { agentName: 'security' }).decision === 'deny', 'security must be hard-denied from editing files');
+  assert(callAgy('run_command', { CommandLine: 'echo x > src/app.js' }, { agentName: 'reviewer' }).decision === 'deny', 'reviewer must be denied from shell writes');
+  assert(callClaude('Bash', { command: 'git commit -m nope' }, { agent_name: 'security' }).status === 2, 'security must be denied from git mutations');
+  assert(callClaude('Write', { file_path: 'src/app.js' }, { agent_name: 'orchestrator' }).status === 2, 'orchestrator must be denied from editing assigned files directly');
+  assert(callAgy('write_file', { Path: path.join(proj, 'src/app.js') }, { agentName: 'lead-ba' }).decision === 'deny', 'unassigned lead-ba must be denied from editing lead-dev files');
+
+  // Shell-write attribution: allowed shell write to assigned files records into edits.jsonl
+  assert(callAgy('run_command', { CommandLine: 'echo "export const x = 1;" > src/app.js' }).decision === 'allow', 'allowed shell write to assigned file should pass');
+  assert(callAgy('run_command', { CommandLine: 'echo "export const t = 1;" > tests/app.test.js' }).decision === 'allow', 'allowed shell write to assigned test file should pass');
+  const editsLog = fs.readFileSync(path.join(proj, '.harness', 'visible', rid, 'edits.jsonl'), 'utf8');
+  assert(editsLog.includes('src/app.js') && editsLog.includes('tests/app.test.js'), `shell writes must be recorded in edits.jsonl: ${editsLog}`);
+
+  // Multi-lead run where all edits are orchestrator-or-unknown + partial --reports surfaces both role-simulation & missing-report warnings
+  fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'src/app.js'), 'export const x = 1;\n');
+  fs.writeFileSync(path.join(proj, 'tests/app.test.js'), 'export const t = 1;\n');
+  const ver = node(proj, ['.harness/visible.mjs', 'verify', rid, '--reports', JSON.stringify({ 'lead-dev': 'implemented src/app.js' })]);
+  assert(ver.status === 0, ver.stdout + ver.stderr);
+  assert(/no per-lead agent identity in PreToolUse logs/i.test(ver.stdout), `verify must warn when multi-lead edits have zero per-lead identity: ${ver.stdout}`);
+  assert(/had no report in --reports: lead-qa/i.test(ver.stdout), `verify must warn when an assigned lead that changed files is missing from --reports: ${ver.stdout}`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

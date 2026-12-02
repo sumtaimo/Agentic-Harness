@@ -10,6 +10,29 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.50 — 2026-12-02
+
+- **Headless worker pre-tool scope & test-isolation bounds:** `.harness/daemon.mjs` now propagates `HARNESS_WORKER_FILES`
+  for every scoped worker (including role-less `--mode normal`, `--mode parallel`, and `--worker` jobs where `allowedTools`
+  is unset) and sets `HARNESS_WORKER_NO_TESTS=1` for non-`QA_AUDITOR` workers in teams with QA ownership; `.harness/hook-guard.mjs`
+  enforces both pre-tool on file edits and shell writes.
+- **Tracked out-of-scope edit reversion in non-worktree mode & `useGitWorktrees: "auto"`:** in default non-worktree git
+  repos, `.harness/daemon.mjs` now snapshots pre-existing dirty tracked files before Cycle 1 and automatically reverts any
+  out-of-scope edits/deletions to clean tracked files (or unauthorized test-file edits in a QA team) via `git checkout HEAD --`
+  before verification and judge checks—while preserving the user's pre-existing dirty edits untouched. Setting
+  `"useGitWorktrees": "auto"` in `.harness/config.json` automatically isolates multi-worker parallel AI swarms (`> 1` worker)
+  into separate detached git worktrees when the repo/targets are clean, falling back safely to in-place execution otherwise.
+- **Hardened multi-agent identity & anti-role-simulation audit:** `.harness/hook-guard.mjs` now hard-denies read-only
+  editor agents (`reviewer`, `security`) from file edits, shell writes, and git mutations; blocks `orchestrator` and
+  unassigned team leads from editing another lead's assigned files under the Controller-First Gate; and records allowed
+  shell-write mutations into `.harness/visible/<id>/edits.jsonl`. `.harness/visible.mjs verify` now surfaces warnings when
+  a multi-lead run has zero per-lead agent identity in `edits.jsonl` (possible single-session role simulation) or omits a
+  changed lead from `--reports`.
+- *Affects:* all headless (`daemon.mjs` / `dispatch.mjs`) and editor (`visible.mjs` / Claude Code / Antigravity) users.
+  *Permission / Hook change:* none (uses existing `.claude/settings.json` and `.agents/hooks.json` hooks).
+  *Config / Migration:* re-run `npx github:sumtaimo/Agentic-Harness#release .` in existing projects; optional: set
+  `"useGitWorktrees": "auto"` in `.harness/config.json` to auto-isolate parallel multi-worker swarms in git worktrees.
+
 ## 1.0.49 — 2026-11-26
 
 - **Antigravity native runtime hooks (`.agents/hooks.json`) & multi-editor hook engine:** added `.agents/hooks.json`

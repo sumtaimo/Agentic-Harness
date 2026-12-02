@@ -470,6 +470,8 @@ function verify() {
   const editsLogPath = path.join(runDir(run.id), 'edits.jsonl');
   if (fs.existsSync(editsLogPath)) {
     const seenAttr = new Set();
+    const touchedLeads = new Set();
+    const attributedLeads = new Set();
     try {
       for (const line of fs.readFileSync(editsLogPath, 'utf8').split(/\r?\n/).filter(Boolean)) {
         let ev; try { ev = JSON.parse(line); } catch { continue; }
@@ -480,13 +482,31 @@ function verify() {
           const lead = leads.find((l) => l.id === a.lead);
           return !lead || !leads.length || leadOwns(lead, f, leads);
         });
+        if (!owner) continue;
+        touchedLeads.add(owner.lead);
         const actor = String(ev.agent || '');
-        if (owner && actor && actor !== 'orchestrator-or-unknown' && actor.toLowerCase() !== owner.lead.toLowerCase()) {
-          const msg = `${f} was assigned to ${owner.lead}, but PreToolUse recorded edit by "${actor}"`;
-          if (!seenAttr.has(msg)) { seenAttr.add(msg); attributionWarnings.push(msg); }
+        if (actor && actor !== 'orchestrator-or-unknown') {
+          attributedLeads.add(actor.toLowerCase());
+          if (actor.toLowerCase() !== owner.lead.toLowerCase()) {
+            const msg = `${f} was assigned to ${owner.lead}, but PreToolUse recorded edit by "${actor}"`;
+            if (!seenAttr.has(msg)) { seenAttr.add(msg); attributionWarnings.push(msg); }
+          }
         }
       }
+      if (run.assignments.length > 1 && touchedLeads.size >= 2 && attributedLeads.size === 0) {
+        attributionWarnings.push(`Multi-lead run (${[...touchedLeads].join(', ')}) had no per-lead agent identity in PreToolUse logs (all recorded as orchestrator-or-unknown) — confirm separate subagents were launched rather than simulated in one session`);
+      }
     } catch { /* attribution log is best-effort */ }
+  }
+  if (Object.keys(reports).length > 0 && run.assignments.length > 1) {
+    const missingReports = run.assignments.filter((a) => {
+      if (reports[a.lead]) return false;
+      const lead = leads.find((l) => l.id === a.lead);
+      return cleanChanged.some((f) => inside(f, a.files) && (!lead || !leads.length || leadOwns(lead, f, leads)));
+    }).map((a) => a.lead);
+    if (missingReports.length) {
+      attributionWarnings.push(`Assigned lead(s) changed files but had no report in --reports: ${missingReports.join(', ')}`);
+    }
   }
   const passed = !violations.length && check.ok && !safety.blocked;
   // Instructions an agent planted in a file (non-blocking: shown to the judge and the human)

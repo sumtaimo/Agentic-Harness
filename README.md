@@ -582,7 +582,7 @@ connectivity checks and custom routing: [`docs/MULTI-MODEL-SETUP.md`](docs/MULTI
 | `maxCycles` | 3 | tries before it stops and asks a human (`HALTED_HITL_REQUIRED`) |
 | `workerTimeoutMs` / `verifyTimeoutMs` | 5 min / 10 min | kill a stuck worker / check |
 | `rollbackOnFailure` | true | back up scoped files and restore them if the task fails |
-| `useGitWorktrees` | false | **true** = each AI worker runs in its own git copy; only changes to its allowed files come back (strict enforcement, instead of the backup). Needs a git repo with at least one commit; workers then see the last *commit*, not uncommitted edits. |
+| `useGitWorktrees` | false | **true** = each AI worker runs in its own git copy; **auto** = isolate multi-worker parallel AI swarms (`> 1` worker) when the git target files are clean, and fall back to in-place otherwise; **false** = in-place with staging backup plus automatic out-of-scope stray-file/tracked-edit reversion. |
 | `autoGitCommit` | false | **true** = make a git commit after each task passes |
 | `planner.defaultAutoPlan` | false | use the AI planner even without `--auto-plan` |
 | `planner.maxWorkers` / `maxAttempts` | 4 / 2 | most workers per plan / planning tries |

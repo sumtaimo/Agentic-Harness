@@ -106,6 +106,8 @@ const GOVERNANCE_ASK_FILES = new Set([
   'gemini.md'
 ]);
 
+const READONLY_AGENTS = new Set(['reviewer', 'security']);
+
 /**
  * Evaluate a target file path.
  * Returns { decision: 'allow' | 'deny' | 'ask', reason: string, activeRun?: object }.
@@ -114,6 +116,10 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
   if (typeof file !== 'string' || !file) return { decision: 'allow', reason: '' };
   if (env.HARNESS_WORKER === '1' && env.HARNESS_WORKER_READONLY === '1') {
     return { decision: 'deny', reason: `read-only harness worker (${env.HARNESS_WORKER_ID || 'worker'}) may not edit files (${file})` };
+  }
+  const aid = String(agentId || '').trim().toLowerCase();
+  if (aid && READONLY_AGENTS.has(aid)) {
+    return { decision: 'deny', reason: `read-only agent (${agentId}) may not edit files (${file})` };
   }
   const rel = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
   if (rel.startsWith('../') || rel === '..' || path.isAbsolute(rel)) return { decision: 'allow', reason: '' };
@@ -154,8 +160,11 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
     return { decision: 'deny', reason: `${rel} is forbidden by .harness/charter.md (forbiddenPaths)` };
   }
 
-  // 4. Headless daemon worker scope enforcement (HARNESS_WORKER=1)
+  // 4. Headless daemon worker scope & test-isolation enforcement (HARNESS_WORKER=1)
   if (env.HARNESS_WORKER === '1') {
+    if (env.HARNESS_WORKER_NO_TESTS === '1' && isTestFilePath(rel)) {
+      return { decision: 'deny', reason: `${rel} is a test file and may only be edited by QA_AUDITOR (worker ${env.HARNESS_WORKER_ID || ''})` };
+    }
     if (env.HARNESS_WORKER_FILES) {
       let allowed = null;
       try { allowed = JSON.parse(env.HARNESS_WORKER_FILES); } catch { allowed = null; }
@@ -212,12 +221,21 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
           reason: `Controller-First Gate: ${rel} is a test file and may only be owned by lead-qa (run ${active.id})`
         };
       }
-      if (agentId) {
-        const callerAssign = active.assignments.find((a) => a.lead.toLowerCase() === agentId.toLowerCase());
-        if (callerAssign && callerAssign.lead !== owner.lead) {
+      if (aid) {
+        const orchId = String(active.orchestrator || 'orchestrator').toLowerCase();
+        if (aid === orchId || aid === 'orchestrator') {
           return {
             decision: 'deny',
-            reason: `Controller-First Gate: ${rel} belongs to ${owner.lead}, not ${callerAssign.lead} (run ${active.id})`
+            reason: `Controller-First Gate: ${active.orchestrator || 'orchestrator'} only plans and delegates — let ${owner.lead} edit ${rel} (run ${active.id})`
+          };
+        }
+        const callerAssign = active.assignments.find((a) => a.lead.toLowerCase() === aid);
+        const knownLead = leads.find((l) => String(l.id || '').toLowerCase() === aid);
+        const actorLead = callerAssign?.lead || knownLead?.id || '';
+        if (actorLead && actorLead !== owner.lead) {
+          return {
+            decision: 'deny',
+            reason: `Controller-First Gate: ${rel} belongs to ${owner.lead}, not ${actorLead} (run ${active.id})`
           };
         }
       }
@@ -357,14 +375,20 @@ export function commandGuardDecision(cmd, root, { branches = protectedBranches(r
   const raw = String(cmd || '');
   const c = stripDataQuotes(stripDataHeredocs(raw));
 
-  // 1. Read-only headless worker shell restriction
-  if (env.HARNESS_WORKER === '1' && env.HARNESS_WORKER_READONLY === '1') {
+  // 1. Read-only headless worker or read-only agent shell restriction
+  const aid = String(agentId || '').trim().toLowerCase();
+  const isReadOnlyWorker = env.HARNESS_WORKER === '1' && env.HARNESS_WORKER_READONLY === '1';
+  const isReadOnlyAgent = Boolean(aid && READONLY_AGENTS.has(aid));
+  if (isReadOnlyWorker || isReadOnlyAgent) {
+    const who = isReadOnlyWorker
+      ? `read-only harness worker (${env.HARNESS_WORKER_ID || 'worker'})`
+      : `read-only agent (${agentId})`;
     const writeTargets = extractShellWriteTargets(raw, c);
     if (writeTargets.length) {
-      return { decision: 'deny', reason: `read-only harness worker (${env.HARNESS_WORKER_ID || 'worker'}) may not write/delete files via shell (${writeTargets.join(', ')})` };
+      return { decision: 'deny', reason: `${who} may not write/delete files via shell (${writeTargets.join(', ')})` };
     }
     if (gitCmd('(?:add|commit|checkout|switch|reset|clean|merge|rebase|cherry-pick|push|tag|branch\\s+-[dDmM])').test(c)) {
-      return { decision: 'deny', reason: `read-only harness worker (${env.HARNESS_WORKER_ID || 'worker'}) may not mutate git state` };
+      return { decision: 'deny', reason: `${who} may not mutate git state` };
     }
   }
 
@@ -405,14 +429,19 @@ export function commandGuardDecision(cmd, root, { branches = protectedBranches(r
     return { decision: 'deny', reason: 'modifying git remotes is forbidden by .harness/charter.md' };
   }
 
-  // 4. Shell-write bypass check against fileGuardDecision
+  // 4. Shell-write bypass check against fileGuardDecision (also collects attribution for allowed run writes)
   let askReason = '';
+  const attributed = [];
   for (const target of extractShellWriteTargets(raw, c)) {
     const res = fileGuardDecision(target, root, { isAgy, agentId, env });
     if (res.decision === 'deny') {
       return { decision: 'deny', reason: `shell command writes/deletes guarded path — ${res.reason}` };
     }
     if (res.decision === 'ask' && !askReason) askReason = `shell command modifies guarded path — ${res.reason}`;
+    if (res.decision === 'allow' && res.activeRun) {
+      const rel = path.relative(root, path.resolve(root, target)).split(path.sep).join('/');
+      attributed.push({ runId: res.activeRun.id, file: rel });
+    }
   }
   if (askReason) return { decision: 'ask', reason: askReason };
 
@@ -422,7 +451,7 @@ export function commandGuardDecision(cmd, root, { branches = protectedBranches(r
   }
   if (hasNonProtectedPush) return { decision: 'ask', reason: 'git push requires explicit owner confirmation' };
 
-  return { decision: 'allow', reason: '' };
+  return { decision: 'allow', reason: '', ...(attributed.length ? { attributed } : {}) };
 }
 
 // ───────────────────────────── CLI entrypoint ─────────────────────────────
@@ -485,6 +514,11 @@ if (isMain) {
     const res = commandGuardDecision(cmdStr, root, { isAgy, agentId });
     if (res.decision === 'deny') emitDeny(res.reason);
     if (res.decision === 'ask') emitAsk(res.reason);
+    if (Array.isArray(res.attributed)) {
+      for (const a of res.attributed) {
+        recordAttribution(root, a.runId, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: a.file });
+      }
+    }
     emitAllow();
   }
   emitAllow();

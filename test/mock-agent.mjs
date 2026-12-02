@@ -22,6 +22,14 @@ fs.mkdirSync(MP, { recursive: true });
 fs.writeFileSync(path.join(MP, `${id}.txt`), prompt);
 
 fs.writeFileSync(path.join(MP, `${id}.args.json`), JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(path.join(MP, `${id}.env.json`), JSON.stringify({
+  cwd: process.cwd(),
+  HARNESS_WORKER: process.env.HARNESS_WORKER || null,
+  HARNESS_WORKER_ID: process.env.HARNESS_WORKER_ID || null,
+  HARNESS_WORKER_READONLY: process.env.HARNESS_WORKER_READONLY || null,
+  HARNESS_WORKER_FILES: process.env.HARNESS_WORKER_FILES || null,
+  HARNESS_WORKER_NO_TESTS: process.env.HARNESS_WORKER_NO_TESTS || null
+}));
 fs.appendFileSync(path.join(MP, 'timeline.txt'), `${Date.now()} start ${id}\n`);
 
 // Cost the mock reports: planners (orchestrator / lead / PO / planner) read PLANCOST=0.04 anywhere in their prompt;

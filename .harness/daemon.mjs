@@ -347,7 +347,7 @@ function spawnEngine(opts, tried = new Set()) {
 }
 
 /** Spawn an AI engine with a prompt. Resolves { engine, output, denials }. Streams activity live when enabled. */
-function spawnEngineOnce({ id, engine, prompt, cwd, timeoutMs, allowedTools, disallowedTools, tier = null, model: modelOverride = null, modelSourceEngine = null, excludeModels = [], skipPreFlightModelCheck = false }) {
+function spawnEngineOnce({ id, engine, prompt, cwd, timeoutMs, allowedTools, disallowedTools, targetFiles = null, forbidTests = false, tier = null, model: modelOverride = null, modelSourceEngine = null, excludeModels = [], skipPreFlightModelCheck = false }) {
   return new Promise((resolve, reject) => {
     let profile;
     try { profile = resolveProfile(config, engine); } catch (e) { return reject(e); }
@@ -403,7 +403,7 @@ function spawnEngineOnce({ id, engine, prompt, cwd, timeoutMs, allowedTools, dis
     const { args, viaStdin } = buildArgs(profile, spawnPrompt, allowedTools, disallowedTools, stream, pick.model);
     const dropPromptFile = () => { if (promptFile) { try { fs.rmSync(promptFile, { force: true }); } catch { /* ignore */ } } };
     const useShell = needsWinShell(binPath);
-    // Propagate read-only & target-file bounds via env so runtime hooks (e.g. Antigravity `.agents/hooks.json`) enforce them pre-tool.
+    // Propagate read-only, target-file & test-isolation bounds via env so runtime hooks (e.g. Antigravity `.agents/hooks.json`) enforce them pre-tool.
     const workerGuardEnv = {};
     if (Array.isArray(allowedTools)) {
       const writeRules = allowedTools.filter((r) => /^(?:Edit|Write|MultiEdit|NotebookEdit)\b/.test(String(r)));
@@ -414,6 +414,10 @@ function spawnEngineOnce({ id, engine, prompt, cwd, timeoutMs, allowedTools, dis
         if (scoped.length) workerGuardEnv.HARNESS_WORKER_FILES = JSON.stringify(scoped);
       }
     }
+    if (!workerGuardEnv.HARNESS_WORKER_READONLY && Array.isArray(targetFiles) && targetFiles.length) {
+      workerGuardEnv.HARNESS_WORKER_FILES = JSON.stringify([...new Set(targetFiles)]);
+    }
+    if (forbidTests) workerGuardEnv.HARNESS_WORKER_NO_TESTS = '1';
     const env = { ...process.env, HARNESS_WORKER: '1', HARNESS_WORKER_ID: id, ...workerGuardEnv };
     const child = useShell
       ? spawn(winCommandLine(binPath, args), { cwd, env, shell: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -539,7 +543,7 @@ function enforceBudget(task, where) {
 
 /** Which memory parts the engine already loads itself (e.g. CLAUDE.md "@.harness/memory/lessons.md"). */
 function autoLoadedMemory(profile, cwd) {
-  if (!profile.instructionFile || config.useGitWorktrees || !isSameDir(cwd, ROOT)) return []; // worktrees see the last commit, maybe stale
+  if (!profile.instructionFile || config.useGitWorktrees === true || !isSameDir(cwd, ROOT)) return []; // worktrees see the last commit, maybe stale
   let text = '';
   try { text = fs.readFileSync(path.join(cwd, profile.instructionFile), 'utf8'); } catch { return []; }
   const skip = [];
@@ -638,7 +642,7 @@ function resolveGovernance(sub, gov) {
   return sub;
 }
 
-function runWorker(subtask, cwd, errorContext, { cycle = 1, model = null, diagnosis = null } = {}) {
+function runWorker(subtask, cwd, errorContext, { cycle = 1, model = null, diagnosis = null, forbidTests = false } = {}) {
   const timeoutMs = subtask.timeoutMs || config.workerTimeoutMs || 300000;
   // Plain shell command worker (no AI): used by the self-test and for scripted steps.
   if (subtask.cliCommand && !subtask.prompt) {
@@ -660,6 +664,7 @@ function runWorker(subtask, cwd, errorContext, { cycle = 1, model = null, diagno
   return spawnEngine({
     id: subtask.id, engine: subtask.engine, prompt, cwd, timeoutMs,
     allowedTools: subtask.resolvedTools || subtask.allowedTools, disallowedTools: subtask.deniedTools,
+    targetFiles: subtask.targetFiles || null, forbidTests,
     // complexity is judged on the task itself (files, its own prompt, role, retry), not on the harness boilerplate around it
     tier: chooseModelTier({ kind: 'work', role: subtask.resolvedRole || subtask.role, targetFiles: subtask.targetFiles || [], prompt: subtask.prompt || '', cycle }),
     model: model || subtask.model || null,
@@ -669,18 +674,49 @@ function runWorker(subtask, cwd, errorContext, { cycle = 1, model = null, diagno
 
 // ───────────────────────────── git helpers ─────────────────────────────
 
+async function dirtyTargetFiles(plan, root = ROOT) {
+  const targets = [...new Set(plan.subtasks.filter((s) => s.prompt).flatMap((s) => s.targetFiles || []))];
+  if (!targets.length) return [];
+  let out = '';
+  try { out = (await execFileAsync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...targets], { cwd: root })).stdout; } catch { return []; }
+  return out.split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter(Boolean);
+}
+
 /**
  * Worktree mode: each worker starts from the last commit, so it cannot see uncommitted edits in your folder, and copying
  * its result back would overwrite them. Before any worker starts, refuse when a file the workers may change has
  * uncommitted edits (git status, untracked files included). Nothing is touched; commit or stash first.
  */
 async function refuseDirtyWorktreeScope(plan, root = ROOT) {
-  const targets = [...new Set(plan.subtasks.filter((s) => s.prompt).flatMap((s) => s.targetFiles || []))];
-  if (!targets.length) return;
-  let out = '';
-  try { out = (await execFileAsync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...targets], { cwd: root })).stdout; } catch { return; } // not a repo: the worktree check reports it
-  const dirty = out.split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter(Boolean);
+  const dirty = await dirtyTargetFiles(plan, root);
   if (dirty.length) throw fatal(`useGitWorktrees: ${dirty.length} file(s) the workers may change have uncommitted edits (${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ', …' : ''}). A worktree starts from the last commit, so its result would overwrite them. Nothing was changed. Commit or stash them first, then run the task again.`);
+}
+
+/**
+ * Decide whether this task should run AI workers inside detached git worktrees.
+ *   useGitWorktrees: true   → always isolate AI workers (strict: fails if not a git repo or targets are dirty)
+ *   useGitWorktrees: "auto" → isolate multi-worker parallel AI swarms (>1 worker) when in a clean git repo, else fall back cleanly
+ *   useGitWorktrees: false  → run in-place with staging backup + stray-file guards
+ */
+async function resolveWorktreeMode(plan, workRoot, gitCtx = null) {
+  const aiWorkers = (plan.subtasks || []).filter((s) => s.prompt);
+  if (gitCtx || !aiWorkers.length) return { useWorktrees: false, auto: false };
+  if (config.useGitWorktrees === true) return { useWorktrees: true, auto: false };
+  if (config.useGitWorktrees === 'auto') {
+    if (aiWorkers.length <= 1) return { useWorktrees: false, auto: true };
+    if (!(await isGitRepo(workRoot))) {
+      logTelemetry('WORKTREE_AUTO_SKIPPED', `useGitWorktrees=auto: ${workRoot} is not a git repo with commits; running ${aiWorkers.length} parallel workers in-place`, { workers: aiWorkers.length });
+      return { useWorktrees: false, auto: true };
+    }
+    const dirty = await dirtyTargetFiles(plan, workRoot);
+    if (dirty.length) {
+      logTelemetry('WORKTREE_AUTO_SKIPPED', `useGitWorktrees=auto: target file(s) have uncommitted edits (${dirty.slice(0, 4).join(', ')}); running in-place`, { dirty });
+      return { useWorktrees: false, auto: true };
+    }
+    logTelemetry('WORKTREE_AUTO_ENABLED', `useGitWorktrees=auto: isolating ${aiWorkers.length} parallel workers in separate git worktrees`, { workers: aiWorkers.length });
+    return { useWorktrees: true, auto: true };
+  }
+  return { useWorktrees: false, auto: false };
 }
 
 async function isGitRepo(root = ROOT) {
@@ -1235,12 +1271,12 @@ async function runPlanner(task, errorTrace = null, previous = null, workRoot = R
 
 // ───────────────────────────── Node 2: executor swarm ─────────────────────────────
 
-async function runExecutorSwarm(plan, gitCtx = null) {
+async function runExecutorSwarm(plan, gitCtx = null, useWorktreesOverride = null) {
   writeState({ phase: '2_EXECUTOR_SWARM', mode: plan.mode, workerSummary: `Spawning ${plan.subtasks.length} parallel worker(s): ${plan.subtasks.map((s) => `${s.resolvedRole ? `${s.resolvedRole}:` : ''}${s.id}`).join(' | ')}` });
   logTelemetry('2_EXECUTOR', `Dispatching ${plan.subtasks.length} worker(s)`, { mode: plan.mode, engine: plan.engine });
 
   const workRoot = plan.workRoot || ROOT;
-  const useWorktrees = !gitCtx && config.useGitWorktrees && plan.subtasks.some((s) => s.prompt);
+  const useWorktrees = !gitCtx && (useWorktreesOverride !== null ? Boolean(useWorktreesOverride) : (config.useGitWorktrees === true && plan.subtasks.some((s) => s.prompt)));
   if (useWorktrees && !(await isGitRepo(workRoot))) throw fatal('useGitWorktrees is on, but this folder is not a git repository with at least one commit.');
 
   const teamHasQa = Boolean(plan.team?.hasQaLead) || plan.subtasks.some((s) => String(s.resolvedRole || s.role || '').toUpperCase() === 'QA_AUDITOR');
@@ -1264,14 +1300,15 @@ async function runExecutorSwarm(plan, gitCtx = null) {
         linkShared(wtPath, config.git?.linkIntoWorktrees || ['node_modules'], workRoot);
         workerCwd = wtPath;
       }
-      const result = await runWorker(sub, workerCwd, plan.errorContext, { cycle: plan.cycle || 1, model: plan.model || null, diagnosis: plan.diagnosis || null });
+      const subRole = String(sub.resolvedRole || sub.role || '').toUpperCase();
+      const forbidTests = teamHasQa && subRole !== 'QA_AUDITOR';
+      const result = await runWorker(sub, workerCwd, plan.errorContext, { cycle: plan.cycle || 1, model: plan.model || null, diagnosis: plan.diagnosis || null, forbidTests });
       // per-agent budget (a running agent cannot be stopped by cost, so this is checked when it reports back)
       if (typeof sub.maxCostUsd === 'number' && (taskCost.agents[sub.id] || 0) > sub.maxCostUsd + 1e-9) {
         logTelemetry('BUDGET_AGENT_EXCEEDED', `${sub.id} cost $${(taskCost.agents[sub.id] || 0).toFixed(4)} > its cap $${sub.maxCostUsd}`, { agent: sub.id });
         throw fatal(`BUDGET_AGENT_EXCEEDED: worker ${sub.id} cost $${(taskCost.agents[sub.id] || 0).toFixed(3)}, over its cap of $${sub.maxCostUsd}.`);
       }
-      const subRole = String(sub.resolvedRole || sub.role || '').toUpperCase();
-      const scopeCheck = teamHasQa && subRole !== 'QA_AUDITOR' ? (file, targets) => inScope(file, targets) && !isTestFilePath(file) : inScope;
+      const scopeCheck = forbidTests ? (file, targets) => inScope(file, targets) && !isTestFilePath(file) : inScope;
       if (useWorktrees) result.sync = await syncWorktree(wtPath, sub, workRoot, scopeCheck, plan.title, plan.taskId);
       if (gitCtx && sub.prompt) {
         const c = await commitScoped({
@@ -1449,6 +1486,66 @@ async function runJudgeGate(plan, task, cycle, gitCtx) {
   const uiPending = decision.approved && ui && policy.visual;
   if (uiPending) logTelemetry('VISUAL_REVIEW_PENDING', `UI files changed (${reviewable.filter(isUiFile).slice(0, 4).join(', ')}): the judge approved the code, but nobody has looked at it. Open it before you merge uat.`, { cycle });
   return { approved: decision.approved, ui: uiPending, trace: decision.approved ? '' : `JUDGE_BLOCKED — fix these review findings:\n${text}` };
+}
+
+/** Tracked files currently modified/deleted/staged in git, or null when not a git repository. */
+async function dirtyTrackedFiles(root) {
+  try {
+    const out = (await execFileAsync('git', ['status', '--porcelain', '-z'], { cwd: root, maxBuffer: 16 << 20 })).stdout;
+    const entries = out.split('\0').filter(Boolean);
+    const dirty = new Set();
+    for (let i = 0; i < entries.length; i++) {
+      const st = entries[i].slice(0, 2);
+      const file = entries[i].slice(3).replace(/\\/g, '/');
+      if (/[RC]/.test(st)) {
+        const orig = (entries[++i] || '').replace(/\\/g, '/');
+        if (orig) dirty.add(orig);
+      }
+      if (st === '??' || !file) continue;
+      dirty.add(file);
+    }
+    return dirty;
+  } catch { return null; }
+}
+
+/**
+ * Without worktrees a worker can also modify or delete EXISTING git-tracked files outside its targetFiles
+ * (or test files when a QA_AUDITOR role owns tests). Restore any clean-before-run tracked file that changed
+ * outside the allowed targets before verification/judge runs, leaving the user's pre-existing dirty edits untouched.
+ */
+async function revertStrayTrackedFiles(plan, task, root, beforeDirty, cycle) {
+  const targets = [...new Set((plan.subtasks || []).flatMap((s) => s.targetFiles || []))];
+  if (!targets.length) return [];
+  const now = await dirtyTrackedFiles(root);
+  if (!now) return [];
+  const teamHasQa = Boolean(plan.team?.hasQaLead) || (plan.subtasks || []).some((s) => String(s.resolvedRole || s.role || '').toUpperCase() === 'QA_AUDITOR');
+  const qaTargets = [...new Set((plan.subtasks || []).filter((s) => String(s.resolvedRole || s.role || '').toUpperCase() === 'QA_AUDITOR').flatMap((s) => s.targetFiles || []))];
+  const stray = [...now].filter((f) => {
+    if (beforeDirty.has(f) || f.startsWith('.harness/')) return false;
+    if (!inScope(f, targets)) return true;
+    if (teamHasQa && isTestFilePath(f) && (qaTargets.length ? !inScope(f, qaTargets) : true)) return true;
+    return false;
+  });
+  if (!stray.length) return [];
+  const reverted = [];
+  for (const f of stray) {
+    try {
+      await execFileAsync('git', ['checkout', 'HEAD', '--', f], { cwd: root });
+      reverted.push(f);
+    } catch {
+      // Newly staged file not in HEAD: unstage so moveStrayFiles moves it out of scope safely
+      try { await execFileAsync('git', ['reset', '-q', 'HEAD', '--', f], { cwd: root }); } catch { /* ignore */ }
+    }
+  }
+  if (!reverted.length) return [];
+  task.outOfScopeReverted = [...new Set([...(task.outOfScopeReverted || []), ...reverted])];
+  logTelemetry('2_SCOPE_VIOLATION', `Reverted ${reverted.length} out-of-scope edit(s) to existing tracked file(s): ${reverted.slice(0, 8).join(', ')}${reverted.length > 8 ? ', …' : ''}`, { taskId: task.id, cycle, blocked: reverted, reverted: true });
+  if ((config.memory || {}).autoLessons !== false && !String(plan.taskId || '').startsWith('self-test')) {
+    try {
+      remember(`Scope violation in "${plan.title || plan.taskId}": worker edited out-of-scope tracked file(s) (${reverted.slice(0, 3).join(', ')}) — keep edits inside targetFiles (tests belong to QA_AUDITOR).`, FILES.autoLessons);
+    } catch { /* memory is best effort */ }
+  }
+  return reverted;
 }
 
 /** Untracked, not ignored files in the folder (git), or null when it is not a git repository. */
@@ -1699,7 +1796,8 @@ async function executeSquareCycle(taskFile) {
   const errors = [];
   let plan = null; let outputs = []; let cycle = 1; let lastErrorTrace = task.initialError || null;
   let errorDiagnosis = task.initialError ? diagnoseVerifyFailure(task.initialError, { targetFiles: task.targetFiles || [], subtasks: task.subtasks || [], verifyCmd: task.verifyCmd || '' }) : null;
-  let haltReason = null; let backup = null; let preRunFiles = null; let preUntracked = null;
+  let haltReason = null; let backup = null; let preRunFiles = null; let preUntracked = null; let preDirtyTracked = null;
+  let wtMode = { useWorktrees: false, auto: false };
   const integration = integrationFor(task); let gitCtx = null; let gitResult = null;
   let workRoot = ROOT;
   const title = task.title || path.basename(taskFile);
@@ -1728,12 +1826,17 @@ async function executeSquareCycle(taskFile) {
       plan = await runPlanner(task, lastErrorTrace, plan, workRoot, errorDiagnosis);
       plan.cycle = cycle; plan.model = task.model || null; // model tier: retries escalate; --model on the task overrides
       if (integration && !gitCtx) gitCtx = await startIntegration(task, integration);
-      if (cycle === 1 && !gitCtx && config.useGitWorktrees) await refuseDirtyWorktreeScope(plan, workRoot);
+      if (cycle === 1 && !gitCtx) wtMode = await resolveWorktreeMode(plan, workRoot, gitCtx);
+      if (cycle === 1 && !gitCtx && wtMode.useWorktrees && !wtMode.auto) await refuseDirtyWorktreeScope(plan, workRoot);
       if (cycle === 1 && !backup && !gitCtx) backup = backupScope(plan, workRoot);
       if (cycle === 1 && !gitCtx && preRunFiles === null) preRunFiles = snapshotScopeHashes(plan, workRoot);
-      if (cycle === 1 && !gitCtx && !config.useGitWorktrees && preUntracked === null) preUntracked = await untrackedFiles(workRoot);
+      if (cycle === 1 && !gitCtx && !wtMode.useWorktrees && preUntracked === null) {
+        preUntracked = await untrackedFiles(workRoot);
+        preDirtyTracked = await dirtyTrackedFiles(workRoot);
+      }
       if (cycle > 1) enforceBudget(task, `cycle ${cycle - 1}`); // never start another cycle once over budget
-      outputs = await runExecutorSwarm(plan, gitCtx);
+      outputs = await runExecutorSwarm(plan, gitCtx, wtMode.useWorktrees);
+      if (preDirtyTracked) await revertStrayTrackedFiles(plan, task, workRoot, preDirtyTracked, cycle);
       if (preUntracked) await moveStrayFiles(plan, task, workRoot, preUntracked, cycle);
       enforceBudget(task, `cycle ${cycle} workers`);
       const verification = await runVerifier(plan);
@@ -1786,6 +1889,8 @@ async function executeSquareCycle(taskFile) {
       errors.push(verification.trace);
       logTelemetry('SQUARE_RETRY', `Cycle ${cycle} failed verification; feeding trace to Planner`, { cycle, trace: lastErrorTrace.slice(0, 4000) });
     } catch (err) {
+      if (plan && preDirtyTracked) await revertStrayTrackedFiles(plan, task, workRoot, preDirtyTracked, cycle).catch(() => {});
+      if (plan && preUntracked) await moveStrayFiles(plan, task, workRoot, preUntracked, cycle).catch(() => {});
       if (!err.fatal) {
         errorDiagnosis = diagnoseVerifyFailure(err.message, {
           previousTrace: lastErrorTrace || '',
