@@ -7759,6 +7759,21 @@ await test('v1.0.50 multi-agent execution hardening: role-less HARNESS_WORKER_FI
   assert(ver.status === 0, ver.stdout + ver.stderr);
   assert(/no per-lead agent identity in PreToolUse logs/i.test(ver.stdout), `verify must warn when multi-lead edits have zero per-lead identity: ${ver.stdout}`);
   assert(/had no report in --reports: lead-qa/i.test(ver.stdout), `verify must warn when an assigned lead that changed files is missing from --reports: ${ver.stdout}`);
+
+  // 4. Shipped template default is useGitWorktrees: "auto", and sessions.mjs handoff only warns checkpointNeededForWorktrees when useGitWorktrees === true
+  const installedCfg = json(path.join(proj, '.harness', 'config.json'));
+  assert(installedCfg.useGitWorktrees === 'auto', `shipped default useGitWorktrees should be "auto": ${installedCfg.useGitWorktrees}`);
+  spawnSync('git', ['add', '-A'], { cwd: proj });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'installed'], { cwd: proj });
+  assert(node(proj, ['.harness/sessions.mjs', 'new', 'Auto check', '--type', 'feat']).status === 0, 'sessions new FEAT-1');
+  const wtAuto = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-v1051-wt-'));
+  fs.rmSync(wtAuto, { recursive: true, force: true });
+  spawnSync('git', ['worktree', 'add', '-q', '-b', 'claude/auto1', wtAuto, 'main'], { cwd: proj });
+  assert(node(wtAuto, ['.harness/sessions.mjs', 'start', 'FEAT-1']).status === 0, 'sessions start FEAT-1');
+  fs.writeFileSync(path.join(wtAuto, 'dirty.txt'), 'unsaved');
+  const hAuto = node(proj, ['.harness/sessions.mjs', 'handoff', 'FEAT-1', '--json']);
+  assert(hAuto.status === 0 && JSON.parse(hAuto.stdout).checkpointNeededForWorktrees === false, `useGitWorktrees=auto must not flag checkpointNeededForWorktrees: ${hAuto.stdout} ${hAuto.stderr}`);
+  spawnSync('git', ['worktree', 'remove', '--force', wtAuto], { cwd: proj });
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

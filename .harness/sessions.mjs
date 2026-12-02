@@ -245,7 +245,7 @@ function inspectSessionHandoff(t, { checkpointResult = null } = {}) {
   })();
   const readyHeadlessEngines = usableEngines(config);
   const suggestedEngine = readyHeadlessEngines[0] || null;
-  const checkpointNeededForWorktrees = Boolean(wt && uncommitted.some((u) => !isSecretFile(u.file)) && config.useGitWorktrees);
+  const checkpointNeededForWorktrees = Boolean(wt && uncommitted.some((u) => !isSecretFile(u.file)) && config.useGitWorktrees === true);
   const engArg = suggestedEngine ? ` --engine ${suggestedEngine}` : '';
   const resumeCmd = (isOpen(t) && wt)
     ? `node .harness/dispatch.mjs --cwd ${quoteShell(wt.path)} --goal "Finish ${t.id} (${t.title}) on branch ${t.branch}"${engArg} --wait`

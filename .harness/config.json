@@ -2,7 +2,7 @@
   "maxCycles": 3,
   "workerTimeoutMs": 300000,
   "verifyTimeoutMs": 600000,
-  "useGitWorktrees": false,
+  "useGitWorktrees": "auto",
   "rollbackOnFailure": true,
   "autoGitCommit": false,
   "activeProfile": "auto",

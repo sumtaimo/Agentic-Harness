@@ -156,8 +156,7 @@ is still open (`BRIEFED`, `DELEGATED`, or `FAILED`):
   turns it into "Decisions by hat" so the AI can say who to ask. Contact details are refused; style, experience and
   personal skills stay in `me.md`. `node .harness/memory.mjs people` shows it; `me unshare` removes you.
 
-- **Worktree mode (`useGitWorktrees: true`):** commit or stash the files a task may change first. A worktree starts
-  from the last commit, so the harness refuses to start over uncommitted edits in those files instead of overwriting them.
+- **Worktree mode (`useGitWorktrees: "auto"` default / `true`):** `"auto"` isolates multi-worker parallel AI swarms (`> 1` worker) into detached git worktrees automatically when the git target files are clean (falling back safely to in-place + stray-file/tracked-edit reversion on dirty or non-git folders). With `useGitWorktrees: true`, commit or stash the files a task may change first: every AI worker starts from the last commit and the harness refuses to start over uncommitted edits in those files instead of overwriting them.
 
 ## Big features and bug hunts (v1.0.36–1.0.42)
 

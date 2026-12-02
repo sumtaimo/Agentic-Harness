@@ -10,6 +10,24 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.51 — 2026-12-02
+
+- **Parallel worktree isolation enabled by default (`"useGitWorktrees": "auto"`):** `.harness/config.json` now ships with
+  `"useGitWorktrees": "auto"` so multi-worker parallel headless swarms (`> 1` AI worker) automatically run each worker in
+  its own detached git worktree when the repository and target files are clean, while keeping single-worker runs fast
+  in-place and falling back safely to in-place + stray-file/tracked-edit reversion on dirty or non-git folders.
+- **Session handoff parity with `"auto"`:** `.harness/sessions.mjs` now checks `config.useGitWorktrees === true` before
+  flagging `checkpointNeededForWorktrees`, preventing false `"useGitWorktrees is true"` warnings under `"auto"`.
+- **Live Antigravity runtime dogfooding:** verified end-to-end in a fresh installed project with real `agy` — (1) a live
+  2-worker parallel swarm triggered `WORKTREE_AUTO_ENABLED`, executed both workers concurrently in separate worktrees,
+  passed deterministic verification and the separate read-only `REVIEWER` judge (`JUDGE_APPROVED`), and committed;
+  (2) live `agy -p` natively fired `.agents/hooks.json` `PreToolUse` (`hook-guard.mjs --agy`), blocking un-delegated
+  `write_file` edits via the Controller-First Gate and logging delegated writes into `.harness/visible/<id>/edits.jsonl`.
+- *Affects:* new installs (receive `"useGitWorktrees": "auto"` by default) and existing projects upgrading `.harness/sessions.mjs`.
+  *Permission / Hook change:* none.
+  *Config / Migration:* existing projects keep their current `useGitWorktrees` setting on upgrade; set
+  `"useGitWorktrees": "auto"` in `.harness/config.json` to enable automatic parallel-swarm worktree isolation.
+
 ## 1.0.50 — 2026-12-02
 
 - **Headless worker pre-tool scope & test-isolation bounds:** `.harness/daemon.mjs` now propagates `HARNESS_WORKER_FILES`
