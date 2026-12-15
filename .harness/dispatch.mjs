@@ -55,6 +55,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { ROOT, DIRS, ensureDirs, loadConfig, readJsonSafe, detectVerifyCmd, clipErrorTrace, costlyRunReasons, engineUsable, detectEngines, compatibleModelFor, aiUsageSince, usageLine, usageTodayLine, quotaWarnings, formatQuotaWarning, MODEL_TIERS, isSameDir, validateExternalWorkRoot, harnessPidAlive, workerName } from './lib/common.mjs';
+import { plainUserFileErrors } from './lib/common.mjs';
+plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear message, not a stack trace
 import { askEngineConsent } from './lib/consent.mjs';
 import { loadTeam, loadRoles } from './lib/governance.mjs';
 import { RESUMABLE_STATUSES, VISIBLE_TERMINAL, editorDisplayName, listVisibleRuns, readVisibleRun, writeVisibleRun, inspectVisibleRun } from './lib/handoff.mjs';

@@ -21,6 +21,8 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT, HARNESS_DIR, ensureDirs, helpIfAsked } from './lib/common.mjs';
+import { plainUserFileErrors } from './lib/common.mjs';
+plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear message, not a stack trace
 helpIfAsked(import.meta.url);
 import { readBacklog, writeBacklog } from './lib/governance.mjs';
 import { engineGate } from './lib/feature.mjs';

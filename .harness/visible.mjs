@@ -39,6 +39,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ROOT, FILES, ensureDirs, loadConfig, readJsonSafe, atomicWriteJson, listProjectFiles, detectVerifyCmd, buildRepoMap, memoryContext, recordSession, remember, normalizeTarget, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis, helpIfAsked, decodeText, suggestSubprojectChecks, pendingCostReasons, aiUsageSince, usageTodayLine } from './lib/common.mjs';
+import { plainUserFileErrors } from './lib/common.mjs';
+plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear message, not a stack trace
 helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety } from './lib/governance.mjs';

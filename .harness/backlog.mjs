@@ -26,6 +26,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, DIRS, FILES, ensureDirs, readJsonSafe, helpIfAsked, harnessPidAlive } from './lib/common.mjs';
+import { plainUserFileErrors } from './lib/common.mjs';
+plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear message, not a stack trace
 helpIfAsked(import.meta.url);
 import {
   GOV, STATUSES, readBacklog, writeBacklog, updateBacklogItem, validateBacklog, nextReady, backlogCounts,

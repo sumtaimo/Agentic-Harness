@@ -7971,6 +7971,28 @@ await test('bug hunt: a Java project (Maven/Gradle, wrapper or not) gets a real 
   assert(b.status === 0 && /NO REAL CHECK/.test(b.stdout) && /Suggested check/.test(b.stdout) && /cd backend && mvn -q test/.test(b.stdout) && /cd frontend && npm test/.test(b.stdout), b.stdout);
 });
 
+await test('bug hunt: a backlog.json or config.json saved with a BOM (PowerShell, Notepad) is read, and a broken backlog.json is never overwritten with an empty one', () => {
+  const d = sandbox();
+  const bl = path.join(d, '.harness', 'backlog.json');
+  fs.writeFileSync(bl, `﻿${JSON.stringify({ version: '2.0.0', project: '', tasks: [{ id: 'T1', title: 'keep me', status: 'BACKLOG', priority: 1 }] }, null, 2)}`);
+  const add = node(d, ['.harness/backlog.mjs', 'add', 'second task', '--goal', 'do it']);
+  assert(add.status === 0, add.stdout + add.stderr);
+  const after = JSON.parse(fs.readFileSync(bl, 'utf8').replace(/^﻿/, ''));
+  assert(after.tasks.some((t) => t.id === 'T1') && after.tasks.length === 2, `the BOM backlog lost its tasks: ${JSON.stringify(after.tasks)}`);
+  const broken = '{ "version": "2.0.0", "tasks": [ { "id": "T1", "title": "keep me", "status": "BACKLOG" }, ] }';
+  fs.writeFileSync(bl, broken);
+  const add2 = node(d, ['.harness/backlog.mjs', 'add', 'third task', '--goal', 'do it']);
+  assert(add2.status !== 0 && /backlog\.json is not valid JSON/.test(add2.stderr) && !/at .*\.mjs:\d+:\d+/.test(add2.stderr), add2.stdout + add2.stderr);
+  assert(fs.readFileSync(bl, 'utf8') === broken, 'a broken backlog.json must be left exactly as it was');
+  const cfg = path.join(d, '.harness', 'config.json');
+  fs.writeFileSync(cfg, `﻿${fs.readFileSync(cfg, 'utf8')}`);
+  const st = vis(d, 'status');
+  assert(st.status === 0, `config.json with a BOM must load: ${st.stderr}`);
+  fs.writeFileSync(cfg, '{ "activeProfile": "mock", }');
+  const bad = vis(d, 'status');
+  assert(bad.status !== 0 && /config\.json is not valid JSON/.test(bad.stderr) && !/at .*\.mjs:\d+:\d+/.test(bad.stderr), bad.stderr);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

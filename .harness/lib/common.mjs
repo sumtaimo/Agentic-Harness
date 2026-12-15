@@ -46,8 +46,28 @@ export function ensureDirs() {
   for (const dir of [HARNESS_DIR, ...Object.values(DIRS)]) fs.mkdirSync(dir, { recursive: true });
 }
 
+/**
+ * Parse a JSON file a person may have edited by hand. A UTF-8 BOM (PowerShell `Set-Content -Encoding UTF8`, older
+ * Notepad) is dropped; a syntax error becomes an Error with code HARNESS_USER_FILE that says which file and where.
+ */
+export function parseUserJsonFile(file, label = path.basename(file)) {
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  try { return JSON.parse(text); } catch (e) {
+    const pos = Number((String(e.message).match(/position (\d+)/) || [])[1]);
+    const line = Number.isFinite(pos) ? text.slice(0, pos).split('\n').length : null;
+    throw Object.assign(new Error(`${label} is not valid JSON${line ? ` (around line ${line})` : ''}: ${String(e.message).split('\n')[0].slice(0, 120)}. Fix that file by hand (a trailing comma or a missing quote is the usual cause); nothing was changed.`), { code: 'HARNESS_USER_FILE' });
+  }
+}
+
+/** For a command line tool: print a HARNESS_USER_FILE error as one clear message (no stack trace) and exit 1. */
+export function plainUserFileErrors() {
+  const show = (e) => { console.error(e && e.code === 'HARNESS_USER_FILE' ? e.message : (e?.stack || e)); process.exit(1); };
+  process.on('uncaughtException', show);
+  process.on('unhandledRejection', show);
+}
+
 export function loadConfig() {
-  return JSON.parse(fs.readFileSync(FILES.config, 'utf8'));
+  return parseUserJsonFile(FILES.config, '.harness/config.json');
 }
 
 /** Write JSON atomically: write a temp file, then rename over the target. */
@@ -58,7 +78,7 @@ export function atomicWriteJson(file, data) {
 }
 
 export function readJsonSafe(file, fallback = {}) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return fallback; }
 }
 
 const pathDirs = (envPath = process.env.PATH) => String(envPath || '').split(path.delimiter)

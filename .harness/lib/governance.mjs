@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, HARNESS_DIR, DIRS, FILES, atomicWriteJson, readJsonSafe, ensureDirs, LESSONS_HEADER, AUTO_LESSONS_HEADER, normalizeTarget, loadConfig, memberModels, workerName } from './common.mjs';
+import { ROOT, HARNESS_DIR, DIRS, FILES, atomicWriteJson, readJsonSafe, ensureDirs, LESSONS_HEADER, AUTO_LESSONS_HEADER, normalizeTarget, loadConfig, parseUserJsonFile, memberModels, workerName } from './common.mjs';
 
 export const GOV = {
   charter: path.join(HARNESS_DIR, 'charter.md'),
@@ -663,7 +663,10 @@ export function syncAgents(team, roles, { dir = AGENTS_DIR, check = false, confi
 export const STATUSES = ['BACKLOG', 'READY', 'IN_PROGRESS', 'DONE', 'BLOCKED'];
 
 export function readBacklog() {
-  const b = readJsonSafe(GOV.backlog, null);
+  // A missing backlog is an empty one. A backlog that exists but does not parse is an error, never "empty": the next
+  // write would replace every task with whatever was added (found: a BOM-saved file lost its whole backlog).
+  if (!fs.existsSync(GOV.backlog)) return { version: '2.0.0', project: '', tasks: [] };
+  const b = parseUserJsonFile(GOV.backlog, '.harness/backlog.json');
   if (!b) return { version: '2.0.0', project: '', tasks: [] };
   if (Array.isArray(b)) return { version: '2.0.0', project: '', tasks: b };
   return { ...b, tasks: Array.isArray(b.tasks) ? b.tasks : [] };
