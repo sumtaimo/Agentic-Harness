@@ -160,18 +160,33 @@ export function gitScopedSnapshotUsable(root = ROOT) {
  * automatic when the project is bigger than maxFiles) hashes only the files inside the scope plus every file git sees
  * as changed, so an out-of-scope edit is still caught and reverted, without reading thousands of untouched files.
  */
-export function captureSnapshot(scope = [], baseFiles = null, { maxFiles = MAX_VISIBLE_FILES, scoped = false } = {}) {
+/** The commit HEAD points at (full sha), or null outside git / before the first commit. */
+export function gitHead(root = ROOT) {
+  try { const r = spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }); return r.status === 0 ? r.stdout.trim() || null : null; } catch { return null; }
+}
+
+/** Files (relative to ROOT) that differ between commit `baseRef` and HEAD: work an agent committed during the run. */
+export function committedSince(baseRef) {
+  if (!baseRef) return [];
+  const head = gitHead(ROOT);
+  if (!head || head === baseRef) return [];
+  const r = spawnSync('git', ['diff', '--name-only', '--relative', '-z', baseRef, 'HEAD'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.split('\0').filter((f) => f && !f.startsWith('.harness/')) : [];
+}
+
+export function captureSnapshot(scope = [], baseFiles = null, { maxFiles = MAX_VISIBLE_FILES, scoped = false, baseRef = null } = {}) {
   let { files: projectFiles, total } = listProjectFiles(ROOT, maxFiles);
   let scopedMode = false;
   if ((total > maxFiles || scoped) && scope.length) {
     const everyFile = total > projectFiles.length ? listProjectFiles(ROOT, total).files : projectFiles;
     const inScope = everyFile.filter((f) => insideTargets(f, scope) || matchesAny(f, scope));
-    const dirty = dirtyGitFiles();
+    // uncommitted changes, plus anything committed since the run began (an agent may run `git commit`)
+    const dirty = [...new Set([...dirtyGitFiles(), ...committedSince(baseRef)])];
     const merged = [...new Set([...inScope, ...(dirty.length <= maxFiles ? dirty : dirty.filter((f) => insideTargets(f, scope) || matchesAny(f, scope)))])];
     if (merged.length <= maxFiles) { projectFiles = merged; total = merged.length; scopedMode = true; }
     if (baseFiles) {
       for (const f of dirty) {
-        if (!(f in baseFiles) && !fs.existsSync(path.join(ROOT, f)) && spawnSync('git', ['cat-file', '-e', `HEAD:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
+        if (!(f in baseFiles) && !fs.existsSync(path.join(ROOT, f)) && spawnSync('git', ['cat-file', '-e', `${baseRef || 'HEAD'}:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
           baseFiles[f] = 'HEAD';
         }
       }
@@ -222,8 +237,9 @@ export function restoreVisibleFiles(run, files) {
       if (f in run.baseline.files && run.baseline.files[f] !== 'HEAD') {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(path.join(dir, f), dest);
-      } else if (run.baseline.scoped && spawnSync('git', ['cat-file', '-e', `HEAD:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
-        const co = spawnSync('git', ['checkout', 'HEAD', '--', f], { cwd: ROOT, stdio: 'ignore' });
+      } else if (run.baseline.scoped && spawnSync('git', ['cat-file', '-e', `${run.baseline.head || 'HEAD'}:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
+        // the version from the commit the run started at (not today's HEAD: an agent may have committed since)
+        const co = spawnSync('git', ['checkout', run.baseline.head || 'HEAD', '--', f], { cwd: ROOT, stdio: 'ignore' });
         if (co.status !== 0) { failed.push(f); continue; }
       } else {
         fs.rmSync(dest, { force: true });
@@ -252,7 +268,7 @@ export function inspectVisibleRun(run, config) {
   let diff = { added: [], modified: [], deleted: [], all: [] };
   let snapshotNote = null;
   try {
-    const cur = captureSnapshot(scopeGlobs, baseFiles, { scoped: Boolean(run.baseline?.scoped) }).map;
+    const cur = captureSnapshot(scopeGlobs, baseFiles, { scoped: Boolean(run.baseline?.scoped), baseRef: run.baseline?.head || null }).map;
     diff = diffSnapshots(baseFiles, cur);
   } catch (e) {
     snapshotNote = e.message;

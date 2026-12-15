@@ -45,7 +45,7 @@ helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
-import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
+import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
 
 if (process.env.HARNESS_WORKER === '1') { console.error('Harness workers must not use the editor workflow.'); process.exit(2); }
 ensureDirs();
@@ -84,8 +84,8 @@ function loadRun(id) {
 const saveRun = (r) => { fs.mkdirSync(runDir(r.id), { recursive: true }); atomicWriteJson(path.join(runDir(r.id), 'run.json'), r); };
 const allRuns = () => listVisibleRuns();
 
-function snapshot(scope = [], baseFiles = null, scoped = false) {
-  try { return captureSnapshot(scope, baseFiles, { maxFiles: MAX_FILES, scoped }); }
+function snapshot(scope = [], baseFiles = null, scoped = false, baseRef = null) {
+  try { return captureSnapshot(scope, baseFiles, { maxFiles: MAX_FILES, scoped, baseRef }); }
   catch (e) { die(e.message); }
 }
 const restoreFiles = restoreVisibleFiles;
@@ -214,6 +214,7 @@ function reportText(run, v) {
   if (gated) L.push(`  THIS BLOCKS APPROVAL: the run is not DONE until ${gateHow(run)}`);
   if (v.checkCreated?.length) L.push('', `⚠ The check created ${v.checkCreated.length} file(s) that git does not ignore (${v.checkCreated.slice(0, 4).join(', ')}${v.checkCreated.length > 4 ? ', …' : ''}).`,
     '  Add them (for example dist/) to .gitignore, or they will be committed by accident and counted as out-of-scope changes next time.');
+  if (v.headMoved) L.push('', `⚠ HEAD moved during this run (${v.headMoved.from} → ${v.headMoved.to}): someone committed while the agents worked. The controller compared files with how they were when the run began; agents should not commit (the human commits after the review).`);
   if (v.violations.length) L.push('', 'Violations (changes outside the assigned files):', ...v.violations.map((x) => `  ✖ ${x}`));
   if (v.reverted.length) L.push(`         The controller reverted ${v.reverted.length} out-of-scope change(s): ${v.reverted.join(', ')} (copies kept in ${revertedDirFor(run)}/)`);
   if (v.revertFailed?.length) L.push(`  ⚠ COULD NOT be reverted automatically (secrets are never copied): ${v.revertFailed.join(', ')} — check and restore them by hand before anything else.`);
@@ -316,7 +317,8 @@ function brief() {
   // copied: a 3,000-file repository no longer costs a full-tree read for a 2-file change. Out-of-scope edits are still
   // caught (git status) and reverted (git checkout), exactly like the large-project mode.
   const gitScope = userAllowed.length > 0 && gitScopedSnapshotUsable(ROOT);
-  const snap = snapshot(scopeGlobs, null, gitScope);
+  const head = gitHead(ROOT);
+  const snap = snapshot(scopeGlobs, null, gitScope, head);
   const rollbackAvailable = snap.bytes <= MAX_BASELINE_BYTES;
   const baseDirRel = path.posix.join('.harness', 'visible', id, 'baseline');
   // secrets (.env*) are compared by hash only: they are never copied into the baseline
@@ -331,7 +333,7 @@ function brief() {
     charter: { allowedPaths: charter.allowedPaths, forbiddenPaths: charter.forbiddenPaths },
     orchestrator: orch.id, delegable: orch.canDelegateTo?.length ? orch.canDelegateTo : leads.map((l) => l.id),
     leads: leads.map((l) => ({ id: l.id, role: l.role, scope: l.scope, maxWorkers: l.maxWorkers ?? 3, skills: l.skills || [] })),
-    baseline: { files: snap.map, bytes: snap.bytes, scoped: snap.scoped, rollbackAvailable, dir: rollbackAvailable ? baseDirRel : null }
+    baseline: { files: snap.map, bytes: snap.bytes, scoped: snap.scoped, rollbackAvailable, dir: rollbackAvailable ? baseDirRel : null, ...(head ? { head } : {}) }
   };
   saveRun(run);
   if (item) updateBacklogItem(item.id, { status: 'IN_PROGRESS', startedAt: new Date().toISOString(), visibleRun: id });
@@ -538,7 +540,9 @@ function verify() {
   if (reportsWarning) console.error(`⚠ ${reportsWarning}`);
   run.cycles += 1;
   const scopeGlobs = run.userAllowed?.length ? run.userAllowed : (run.charter?.allowedPaths || []);
-  const snap = () => snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped)).map;
+  const snap = () => snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped), run.baseline.head || null).map;
+  const headNow = run.baseline.head ? gitHead(ROOT) : null;
+  const headMoved = Boolean(run.baseline.head && headNow && headNow !== run.baseline.head);
   const cur = snap();
   const d = diffSnapshots(run.baseline.files, cur);
   const violations = []; const violating = [];
@@ -704,7 +708,8 @@ function verify() {
     antiCheatSignals: audit.signals,
     attributionWarnings,
     patchSafety: { blocking: safety.blocking, warnings: [...safety.warnings, ...planted] },
-    diagnosis
+    diagnosis,
+    headMoved: headMoved ? { from: run.baseline.head.slice(0, 7), to: headNow.slice(0, 7) } : null
   };
   const text = reportText(run, v);
   fs.writeFileSync(path.join(runDir(run.id), 'report.md'), `${text}\n`);
@@ -937,7 +942,7 @@ function rollback() {
   if (run.status === 'PASSED') die(`Run ${run.id} PASSED, so its baseline copy was removed and newer work may be on top of it. Rolling back now could delete files. Undo it with git instead: git status / git log / git checkout -- <file>.`);
   if (!run.baseline?.rollbackAvailable || !run.baseline.dir || !fs.existsSync(path.join(ROOT, run.baseline.dir))) die(`Run ${run.id} has no baseline copy (${run.baseline?.rollbackAvailable ? 'it was removed' : 'the project was too large to copy'}). Nothing was changed. Use git to undo: git status / git checkout -- <file>.`);
   const scopeGlobs = run.userAllowed?.length ? run.userAllowed : (run.charter?.allowedPaths || []);
-  const d = diffSnapshots(run.baseline.files, snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped)).map);
+  const d = diffSnapshots(run.baseline.files, snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped), run.baseline.head || null).map);
   const r = restoreFiles(run, d.all);
   if (r.failed.length || !run.baseline.rollbackAvailable) die(`Could not restore everything (${run.baseline.rollbackAvailable ? `${r.failed.length} file(s) failed` : 'no baseline copy was kept: the project was too large'}). Use git to undo: git status / git checkout -- <file>.`);
   run.status = 'ROLLED_BACK'; run.rolledBackAt = new Date().toISOString(); saveRun(run);

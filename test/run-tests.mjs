@@ -8028,6 +8028,21 @@ await test('bug hunt: files with Khmer/Korean names are seen in a git project (g
   assert(v.status === 1 && /docs\/ឯកសារ\.md: not inside/.test(v.stdout) && read(d, 'docs/ឯកសារ.md') === 'ខ្លឹមសារដើម\n', 'an out-of-scope edit to a Khmer-named file must be caught and reverted: ' + v.stdout);
 });
 
+await test('bug hunt: an out-of-scope change that an agent COMMITS during a run is still caught and reverted (the fast scoped snapshot only looked at uncommitted files)', () => {
+  const { d, G } = gitRepoSandbox();
+  agentsWrite(d, [['lib/m.js', 'export const m = 1;\n'], ['src/a.js', 'export const a = 1;\n']]);
+  G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'files');
+  const id = runIdOf(vis(d, 'brief', '--goal', 'tweak a', '--files', 'src/a.js', '--check', PASS));
+  assert(runJson(d, id).baseline.scoped === true, 'this test is about the scoped snapshot');
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'tweak', files: ['src/a.js'] }])).status === 0);
+  agentsWrite(d, [['src/a.js', 'export const a = 2;\n'], ['lib/m.js', 'export const m = "hacked";\n']]);
+  G('add', 'lib/m.js'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'sneaky');
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && /lib\/m\.js: not inside any lead's assigned files/.test(v.stdout), 'a committed out-of-scope edit must be caught: ' + v.stdout);
+  assert(read(d, 'lib/m.js') === 'export const m = 1;\n' && read(d, 'src/a.js') === 'export const a = 2;\n', 'the committed out-of-scope file must be restored to how it was before the run');
+  assert(/HEAD moved during this run/.test(v.stdout), 'the report must say a commit happened during the run: ' + v.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
