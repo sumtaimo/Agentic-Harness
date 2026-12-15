@@ -807,6 +807,41 @@ function collectWorkspacePackageDirs(root, globs) {
  *   7. Makefile / GNUmakefile (check > test)
  * Falls back to config.defaultVerifyCmd (always passes) with real=false.
  */
+/** The Maven/Gradle test command for a folder with pom.xml or build.gradle(.kts), or null. Windows runs the .cmd/.bat wrapper. */
+function jvmCheck(root) {
+  const exists = (f) => fs.existsSync(path.join(root, f));
+  const win = process.platform === 'win32';
+  if (exists('pom.xml')) {
+    const wrapper = exists(win ? 'mvnw.cmd' : 'mvnw');
+    return { cmd: wrapper ? (win ? 'mvnw.cmd -q test' : './mvnw -q test') : 'mvn -q test', source: `auto-detected from pom.xml (Maven${wrapper ? ' wrapper' : ''})`, real: true };
+  }
+  if (exists('build.gradle') || exists('build.gradle.kts')) {
+    const wrapper = exists(win ? 'gradlew.bat' : 'gradlew');
+    return { cmd: wrapper ? (win ? 'gradlew.bat test' : './gradlew test') : 'gradle test', source: `auto-detected from build.gradle (Gradle${wrapper ? ' wrapper' : ''})`, real: true };
+  }
+  return null;
+}
+
+/**
+ * A root with no check of its own but app folders one level down (backend/pom.xml, frontend/package.json): the check each
+ * folder would get, as [{ dir, cmd, source }]. Only SUGGESTED to the human (brief prints a ready --check); never used by
+ * itself, because running every subproject's tests on each verify can be slow and the human decides that.
+ */
+export function suggestSubprojectChecks(root) {
+  const out = [];
+  let entries = [];
+  try { entries = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return out; }
+  for (const dir of entries) {
+    if (SKIP_DIRS.has(dir) || STACK_HELPER_DIRS.test(dir)) continue;
+    const sub = path.join(root, dir);
+    if (!STACK_MANIFESTS.some((m) => fs.existsSync(path.join(sub, m)))) continue;
+    const d = detectVerifyCmd(sub, {});
+    if (d.real) out.push({ dir, cmd: d.cmd, source: d.source });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 export function detectVerifyCmd(root, config = {}) {
   const pkg = readJsonSafe(path.join(root, 'package.json'), null);
   const scripts = pkg?.scripts || {};
@@ -924,6 +959,10 @@ export function detectVerifyCmd(root, config = {}) {
   if ((exists('phpunit.xml') || exists('phpunit.xml.dist')) && exists('vendor/bin/phpunit')) {
     return { cmd: './vendor/bin/phpunit', source: 'auto-detected from phpunit configuration', real: true };
   }
+
+  // Java / Kotlin (Maven or Gradle; the project's own wrapper first, so the right tool version is used)
+  const jvm = jvmCheck(root);
+  if (jvm) return jvm;
 
   // Makefile
   const makeFile = ['Makefile', 'makefile', 'GNUmakefile'].find((f) => exists(f));

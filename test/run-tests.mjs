@@ -7951,6 +7951,26 @@ await test('self-healing: a failed verify prints and saves a ready retry prompt 
   assert(v3.status === 1 && !/SELF-HEALING/.test(v3.stdout) && runJson(d, id).status === 'HALTED_HITL_REQUIRED', 'no retry prompt once a human must decide: ' + v3.stdout.slice(-400));
 });
 
+await test('bug hunt: a Java project (Maven/Gradle, wrapper or not) gets a real check instead of "NO real check"; a monorepo with app folders gets a suggested --check (never used by itself)', () => {
+  const mk = (files) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-jcheck-')); for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), c); } return d; };
+  const win = process.platform === 'win32';
+  const mvnw = common.detectVerifyCmd(mk({ 'pom.xml': '<project/>', mvnw: '#!/bin/sh', 'mvnw.cmd': '@echo off' }), {});
+  assert(mvnw.real && mvnw.cmd === (win ? 'mvnw.cmd -q test' : './mvnw -q test') && /pom\.xml/.test(mvnw.source), JSON.stringify(mvnw));
+  const mvn = common.detectVerifyCmd(mk({ 'pom.xml': '<project/>' }), {});
+  assert(mvn.real && mvn.cmd === 'mvn -q test', JSON.stringify(mvn));
+  const gradlew = common.detectVerifyCmd(mk({ 'build.gradle.kts': 'plugins {}', gradlew: '#!/bin/sh', 'gradlew.bat': '@echo off' }), {});
+  assert(gradlew.real && gradlew.cmd === (win ? 'gradlew.bat test' : './gradlew test'), JSON.stringify(gradlew));
+  const mono = mk({ 'backend/pom.xml': '<project/>', 'backend/mvnw': '#!/bin/sh', 'backend/mvnw.cmd': '@echo off', 'frontend/package.json': JSON.stringify({ scripts: { test: 'vitest run', lint: 'eslint .' } }), 'docs/package.json': JSON.stringify({ scripts: { test: 'x' } }) });
+  const none = common.detectVerifyCmd(mono, { defaultVerifyCmd: 'node -e 0' });
+  assert(none.real === false, 'a root without a manifest still has no automatic check');
+  const sug = common.suggestSubprojectChecks(mono);
+  assert(sug.length === 2 && sug[0].dir === 'backend' && sug[0].cmd === (win ? 'mvnw.cmd -q test' : './mvnw -q test') && sug[1].dir === 'frontend' && sug[1].cmd === 'npm test', JSON.stringify(sug));
+  const d = sandbox();
+  for (const [f, c] of Object.entries({ 'backend/pom.xml': '<project/>', 'frontend/package.json': JSON.stringify({ scripts: { test: 'vitest run' } }) })) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), c); }
+  const b = vis(d, 'brief', '--goal', 'tweak');
+  assert(b.status === 0 && /NO REAL CHECK/.test(b.stdout) && /Suggested check/.test(b.stdout) && /cd backend && mvn -q test/.test(b.stdout) && /cd frontend && npm test/.test(b.stdout), b.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

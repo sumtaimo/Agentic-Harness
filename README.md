@@ -325,8 +325,8 @@ What the controller enforces deterministically, so no agent can talk its way aro
 The check is what makes this safe: the work is only accepted when the check command succeeds.
 - If you give one (`--check "npm test"`), that is used.
 - If you don't, the controller auto-detects the strongest check for your repo:
-  root `package.json` scripts (`check` → `typecheck` + `test` → `build` → `lint`), Node/TS workspaces (`npm`/`pnpm`/`yarn`/`bun`), Python (`.venv` `pytest` / `uv.lock` / `pytest` / `unittest`), Go (`go test ./...`), Rust (`cargo test`), PHP/Laravel (`php artisan test` / `composer test` / `phpunit`), or `Makefile` (`check` / `test`).
-- If there is none, **nothing really checks the work**, and the harness warns you.
+  root `package.json` scripts (`check` → `typecheck` + `test` → `build` → `lint`), Node/TS workspaces (`npm`/`pnpm`/`yarn`/`bun`), Python (`.venv` `pytest` / `uv.lock` / `pytest` / `unittest`), Go (`go test ./...`), Rust (`cargo test`), PHP/Laravel (`php artisan test` / `composer test` / `phpunit`), Java/Kotlin (`./mvnw test` / `mvn test` / `./gradlew test` / `gradle test`), or `Makefile` (`check` / `test`).
+- If there is none, **nothing really checks the work**, and the harness warns you. When your apps live in folders (`backend/pom.xml`, `frontend/package.json`), `visible.mjs brief` prints a ready `--check` for them to pass yourself.
   Ask your AI chat to add a test script.
 
 ### The AI planner (parallel workers)

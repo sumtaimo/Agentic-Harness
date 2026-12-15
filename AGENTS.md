@@ -250,7 +250,7 @@ Rules for you when dispatching:
 - **Big runs need the person's OK.** If dispatch exits with `APPROVAL_NEEDED` (code 3), show the user the reasons it
   printed (mode, number of workers, high-tier models) and ask in chat. Add `--yes` only after a clear yes for THAT run.
 - **Make sure there is a real check.** Without `--check`, the harness auto-detects one from
-  `package.json` (`check` > `typecheck`+`test` > `build` > `lint`), Node/TS workspaces (`npm`/`pnpm`/`yarn`/`bun`), Python (`pytest`/`unittest`), Go (`go test`), Rust (`cargo test`), PHP/Laravel (`artisan`/`composer test`/`phpunit`), or `Makefile` (`check`/`test`). If dispatch prints
+  `package.json` (`check` > `typecheck`+`test` > `build` > `lint`), Node/TS workspaces (`npm`/`pnpm`/`yarn`/`bun`), Python (`pytest`/`unittest`), Go (`go test`), Rust (`cargo test`), PHP/Laravel (`artisan`/`composer test`/`phpunit`), Java/Kotlin (Maven/Gradle, wrapper first), or `Makefile` (`check`/`test`); a monorepo whose apps sit in folders (`backend/pom.xml`, `frontend/package.json`) gets a suggested `--check` in `brief` (never used by itself). If dispatch prints
   "NO real check", the verifier passes anything: tell the user, and propose a test or `--check`.
 - `--files` limits what a worker may change, and lets the harness **back those files up and
   restore them if the task fails**. With no files and no `--auto-plan`, there is no automatic
