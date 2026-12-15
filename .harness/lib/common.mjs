@@ -1001,8 +1001,10 @@ const SKIP_DIRS = new Set(['.git', '.harness', 'node_modules', 'dist', 'build', 
 
 export function listProjectFiles(root, max = 400) {
   try {
-    const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-    const files = out.split('\n').filter((f) => f && !f.startsWith('.harness/'));
+    // -z: raw paths. Without it git prints non-ASCII names (Khmer, Korean, accents) as "\341\236…", which matches no
+    // file, so every snapshot, scope check and file list silently left those files out.
+    const out = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    const files = [...new Set(out.split('\0').filter((f) => f && !f.startsWith('.harness/')))];
     return { files: files.slice(0, max), total: files.length };
   } catch { /* not a git repo: walk */ }
   const files = [];
@@ -1116,7 +1118,7 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
 
   let hotspots = [];
   try {
-    const raw = execFileSync('git', ['log', '-n', '15', '--name-only', '--pretty=format:'], {
+    const raw = execFileSync('git', ['-c', 'core.quotePath=false', 'log', '-n', '15', '--name-only', '--pretty=format:'], {
       cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000
     });
     const freq = new Map();

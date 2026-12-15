@@ -8014,6 +8014,20 @@ await test('bug hunt: verify/rollback never destroy a file for good: what they r
   assert(!fs.existsSync(path.join(d, 'src', 'x.js')) && fs.readFileSync(path.join(d, '.harness', 'visible', id2, 'reverted', 'src', 'x.js'), 'utf8') === 'work worth keeping\n', 'rollback must keep a copy: ' + rb.stdout + rb.stderr);
 });
 
+await test('bug hunt: files with Khmer/Korean names are seen in a git project (git quoted them as "\\341\\236…", so verify missed every edit to them)', () => {
+  const { d, G } = gitRepoSandbox();
+  agentsWrite(d, [['docs/ឯកសារ.md', 'ខ្លឹមសារដើម\n'], ['docs/문서.md', 'original\n']]);
+  G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'unicode names');
+  const listed = node(d, ['-e', `import('./.harness/lib/common.mjs').then((c) => console.log(JSON.stringify(c.listProjectFiles(process.cwd(), 100).files)))`]);
+  const files = JSON.parse(listed.stdout);
+  assert(files.includes('docs/ឯកសារ.md') && files.includes('docs/문서.md') && !files.some((f) => f.startsWith('"')), listed.stdout + listed.stderr);
+  const id = runIdOf(vis(d, 'brief', '--goal', 'helper', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'helper', files: ['src/h.js'] }])).status === 0);
+  agentsWrite(d, [['src/h.js', 'export const h = 1;\n'], ['docs/ឯកសារ.md', 'កែក្រៅ scope\n']]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && /docs\/ឯកសារ\.md: not inside/.test(v.stdout) && read(d, 'docs/ឯកសារ.md') === 'ខ្លឹមសារដើម\n', 'an out-of-scope edit to a Khmer-named file must be caught and reverted: ' + v.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

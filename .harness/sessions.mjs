@@ -68,7 +68,7 @@ if (process.env.HARNESS_WORKER === '1' && (MUTATING.has(cmd) || (cmd === 'handof
   die('Refusing to mutate the session board from inside a harness worker.', 2);
 }
 
-const git = (a, cwd = ROOT) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (a, cwd = ROOT) => execFileSync('git', ['-c', 'core.quotePath=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); // raw non-ASCII paths, never "\341…"
 const gitOk = (a, cwd = ROOT) => { try { return git(a, cwd); } catch { return null; } };
 if (gitOk(['rev-parse', '--git-dir']) === null) die('Not a git repository: the session board needs git (each child task is a branch).');
 

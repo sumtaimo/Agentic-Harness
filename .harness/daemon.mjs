@@ -678,7 +678,7 @@ async function dirtyTargetFiles(plan, root = ROOT) {
   const targets = [...new Set(plan.subtasks.filter((s) => s.prompt).flatMap((s) => s.targetFiles || []))];
   if (!targets.length) return [];
   let out = '';
-  try { out = (await execFileAsync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...targets], { cwd: root })).stdout; } catch { return []; }
+  try { out = (await execFileAsync('git', ['-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all', '--', ...targets], { cwd: root })).stdout; } catch { return []; }
   return out.split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter(Boolean);
 }
 
