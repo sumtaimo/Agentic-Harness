@@ -142,6 +142,8 @@ Harness ដឹងពី *របៀប* ធ្វើការងារ ហើយ 
 - **brief លឿនក្នុង repository ធំ៖** ពេលមាន `--files` ក្នុង git project, `brief` អាន និងចម្លងតែ file ទាំងនោះ និង file ដែល `git status`
   ឃើញថាបានប្ដូរ។ ការកែក្រៅ scope នៅតែត្រូវចាប់ និង revert។ `Project files` មិនរាប់រូបភាព វីដេអូ PDF និង archive ទេ ហើយបន្ទាត់ Stack
   អាន folder app នីមួយៗ (ឧ. `Java (Spring Boot, Maven) in backend/ + Node.js/TypeScript, Next.js in frontend/`)។
+- **អ្វីដែលត្រូវ revert មិនបាត់ទេ៖** ពេល `verify` revert ការកែក្រៅ scope ឬ `rollback` ស្ដារ file វិញ version ដែលត្រូវជំនួស ឬលុប
+  ត្រូវរក្សាទុកក្នុង `.harness/visible/<run>/reverted/` (រួមទាំង file ដែលមនុស្សបង្កើតពេល run កំពុងដំណើរការ)។
 - **ភស្តុតាងក្នុងជំហានតែមួយ៖** `verify <run> --screenshot shot.png --note "390px, dark"` ភ្ជាប់ screenshot ពេល check ជាប់ ហើយ UI បានប្ដូរ។
 - **ជួសជុលខ្លួនឯងក្រោយបរាជ័យ៖** ពេល `verify` ធ្លាក់ វាបង្ហាញ retry prompt រួចរាល់សម្រាប់ lead ដែលទទួលខុសត្រូវ (diagnosis, ចុងលទ្ធផល check,
   scope និងច្បាប់ root-cause) ហើយរក្សាទុកជា `.harness/visible/<run>/retry-<lead>.md`។ `catch` ទទេដែលការពារ localStorage ឬ clipboard

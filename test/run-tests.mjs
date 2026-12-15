@@ -7993,6 +7993,27 @@ await test('bug hunt: a backlog.json or config.json saved with a BOM (PowerShell
   assert(bad.status !== 0 && /config\.json is not valid JSON/.test(bad.stderr) && !/at .*\.mjs:\d+:\d+/.test(bad.stderr), bad.stderr);
 });
 
+await test('bug hunt: verify/rollback never destroy a file for good: what they revert or remove is kept under .harness/visible/<run>/reverted/ and the report says where', () => {
+  const d = sandbox();
+  agentsWrite(d, [['docs/notes.md', 'original notes\n']]);
+  const id = runIdOf(vis(d, 'brief', '--goal', 'helper', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'helper', files: ['src/h.js'] }])).status === 0);
+  agentsWrite(d, [['src/h.js', 'export const h = 1;\n'], ['meeting-notes.txt', 'a human wrote this during the run\n'], ['docs/notes.md', 'edited by someone\n']]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && !fs.existsSync(path.join(d, 'meeting-notes.txt')) && read(d, 'docs/notes.md') === 'original notes\n', 'scope is still enforced: ' + v.stdout);
+  const kept = path.join(d, '.harness', 'visible', id, 'reverted');
+  assert(fs.existsSync(path.join(kept, 'meeting-notes.txt')) && fs.readFileSync(path.join(kept, 'meeting-notes.txt'), 'utf8') === 'a human wrote this during the run\n', 'a removed file must be kept');
+  assert(fs.readFileSync(path.join(kept, 'docs', 'notes.md'), 'utf8') === 'edited by someone\n', 'the overwritten version must be kept');
+  assert(new RegExp(`copies kept in \\.harness/visible/${id}/reverted/`).test(v.stdout), v.stdout);
+  // rollback keeps what it removes too
+  const id2 = runIdOf(vis(d, 'brief', '--goal', 'second', '--check', PASS, '--force'));
+  assert(vis(d, 'assign', id2, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/x.js'] }])).status === 0);
+  agentsWrite(d, [['src/x.js', 'work worth keeping\n']]);
+  const rb = vis(d, 'rollback', id2);
+  assert(rb.status === 0, rb.stdout + rb.stderr);
+  assert(!fs.existsSync(path.join(d, 'src', 'x.js')) && fs.readFileSync(path.join(d, '.harness', 'visible', id2, 'reverted', 'src', 'x.js'), 'utf8') === 'work worth keeping\n', 'rollback must keep a copy: ' + rb.stdout + rb.stderr);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

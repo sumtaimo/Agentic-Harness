@@ -199,14 +199,26 @@ export function diffSnapshots(base = {}, cur = {}) {
   return { added: added.sort(), modified: modified.sort(), deleted: deleted.sort(), all: [...added, ...modified, ...deleted].sort() };
 }
 
+/** Where restoreVisibleFiles keeps the version of each file it overwrote or removed (relative to the project). */
+export const revertedDirFor = (run) => path.posix.join('.harness', 'visible', String(run.id), 'reverted');
+
 export function restoreVisibleFiles(run, files) {
   const dir = run.baseline?.dir ? path.join(ROOT, run.baseline.dir) : null;
   if (!run.baseline?.rollbackAvailable || !dir || !fs.existsSync(dir)) return { restored: [], failed: files };
   const restored = []; const failed = [];
+  // Nothing is destroyed for good: before a file is overwritten or removed, its current version is kept with the run,
+  // so a person's file made during the run (or an agent's work worth reading) can still be copied back by hand.
+  const keep = (f, dest) => {
+    if (!fs.existsSync(dest) || !fs.statSync(dest).isFile()) return;
+    const to = path.join(ROOT, revertedDirFor(run), f);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(dest, to);
+  };
   for (const f of files) {
     try {
       const dest = path.join(ROOT, f);
       if (/^\.env/.test(f)) { failed.push(f); continue; } // never copied, so it cannot be restored automatically
+      keep(f, dest);
       if (f in run.baseline.files && run.baseline.files[f] !== 'HEAD') {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(path.join(dir, f), dest);

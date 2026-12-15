@@ -213,6 +213,8 @@ into the foundation file only after your yes (through `lead-ba`, which may then 
   `git status` shows changed; an out-of-scope edit is still caught and reverted (with `git checkout` for tracked files).
   `Project files` leaves images, video, PDFs and archives out, and the stack line reads every app folder
   (for example `Java (Spring Boot, Maven) in backend/ + Node.js/TypeScript, Next.js in frontend/`).
+- **Nothing reverted is lost:** when `verify` reverts an out-of-scope change, or `rollback`/a halted run restores files, the
+  version it replaced or removed is kept in `.harness/visible/<run>/reverted/` (a person's file made during the run included).
 - **Evidence in the same step:** `verify <run> --screenshot shot.png --note "390px, dark"` attaches the screenshot when the check
   passed and UI changed (the same checks as `visual attach`).
 - **Self-healing after a failure:** a failed `verify` prints a ready retry prompt for each responsible lead (diagnosis, the end of
