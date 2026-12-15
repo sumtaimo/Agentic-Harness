@@ -202,6 +202,23 @@ orchestrator checks the relevant foundation files. It asks **at most 3 short que
 chores. Answering "skip" continues at once and is not asked again in that session; answers are used for that run, and are saved
 into the foundation file only after your yes (through `lead-ba`, which may then edit only that file).
 
+## Small changes, Windows and large repositories (v1.0.52)
+
+- **One step for a small change:** `node .harness/visible.mjs quick --goal "…" --files "docs/a.md" [--lead lead-ba] [--check "…"]`
+  makes and assigns a run for ONE lead (picked from the team scopes when `--lead` is left out). The plan is checked before the run
+  exists, and the usual baseline, charter paths, scope revert and `verify` apply. Bigger work keeps `brief` + `assign`.
+- **JSON without quoting trouble:** `assign`, `verify --reports` and `judge --verdict` also read the JSON from a file
+  (`--file`, `--reports-file`) or from stdin (`--stdin`). Files saved by PowerShell (UTF-8 with BOM, UTF-16) are read correctly.
+- **Fast brief in big repositories:** with `--files` in a git project, `brief` hashes and copies only those files plus whatever
+  `git status` shows changed; an out-of-scope edit is still caught and reverted (with `git checkout` for tracked files).
+  `Project files` leaves images, video, PDFs and archives out, and the stack line reads every app folder
+  (for example `Java (Spring Boot, Maven) in backend/ + Node.js/TypeScript, Next.js in frontend/`).
+- **Evidence in the same step:** `verify <run> --screenshot shot.png --note "390px, dark"` attaches the screenshot when the check
+  passed and UI changed (the same checks as `visual attach`).
+- **Self-healing after a failure:** a failed `verify` prints a ready retry prompt for each responsible lead (diagnosis, the end of
+  the check output, its scope, the root-cause rule; the last try and a repeated error say so). Empty `catch` blocks that guard
+  browser storage or the clipboard, or that state their reason in a comment, no longer raise the anti-cheat warning.
+
 ## 4. What is NOT guaranteed (read this before trusting it with a real project)
 
 - **The judge and the injection scanner are AI- and pattern-based.** A judge can miss a bug and the scanner can miss a cleverly worded injection; the real check still decides PASSED, and the human still reviews the diff.
@@ -243,6 +260,8 @@ For a project that already has its own `.claude/settings.json`, `node install.mj
 | no `lead-…` agents appear | the session was open before the agents existed | restart the Claude Code session; run `node .harness/team.mjs sync-agents --check` |
 | it asks permission for every command | the folder is not trusted yet (Claude Code ignores a project's permission rules until you trust it) | accept the trust dialog once (section 6 lists the rules) |
 | "Run V-… is not finished" | an earlier run was neither verified nor rolled back | `node .harness/visible.mjs verify <run>` or `rollback <run>` |
+| "not valid JSON … removed the double quotes" | Windows PowerShell 5.1 strips the quotes from a JSON argument | save the JSON as `.harness/visible/<run>/plan.json` and pass `--file <that path>` (or `--reports-file` for verify), or pipe it with `--stdin`; keep the file inside `.harness/` so verify does not count it as an out-of-scope change |
+| a verify failed and you are not sure what to send whom | | verify prints a ready retry prompt per responsible lead (`SELF-HEALING: …`, also saved as `.harness/visible/<run>/retry-<lead>.md`): send it, then verify again |
 | auto mode does nothing | nothing is READY and the charter objectives are still the placeholder | add a READY task, or describe your goals in the charter |
 | "NO REAL CHECK" | the project has no test script | add a test/check script (`package.json`, `Makefile`, `pytest`/`go`/`cargo`), or pass `--check "<command>"` |
 | `STOPPED — a human decision is needed` | 3 cycles failed | read the report; the files were restored; fix the task and run it again |

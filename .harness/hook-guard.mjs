@@ -191,13 +191,13 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
       if (!active) {
         return {
           decision: 'deny',
-          reason: `Controller-First Gate: no active harness run (.harness/visible/<id>/run.json) for editing ${rel}. Start a run first: node .harness/visible.mjs brief --goal "<task>"${isAgy ? ' --editor antigravity' : ''} && node .harness/visible.mjs assign <RUN_ID> '<json>' (or set "guard": {"controllerFirst": false} in .harness/config.json to opt out)`
+          reason: `Controller-First Gate: no active harness run (.harness/visible/<id>/run.json) for editing ${rel}. Start a run first: node .harness/visible.mjs brief --goal "<task>"${isAgy ? ' --editor antigravity' : ''} && node .harness/visible.mjs assign <RUN_ID> '<json>' — or, for a small change by one lead, in one step: node .harness/visible.mjs quick --goal "<task>" --files "${rel}"${isAgy ? ' --editor antigravity' : ''}. On Windows PowerShell pass JSON with --file .harness/visible/<RUN_ID>/plan.json. (To opt out: set "guard": {"controllerFirst": false} in .harness/config.json.)`
         };
       }
       if (active.status === 'BRIEFED' || !Array.isArray(active.assignments) || !active.assignments.length) {
         return {
           decision: 'deny',
-          reason: `Controller-First Gate: run ${active.id} is ${active.status} (not yet delegated). Run: node .harness/visible.mjs assign ${active.id} '<delegation json>' before editing ${rel}`
+          reason: `Controller-First Gate: run ${active.id} is ${active.status} (not yet delegated). Run: node .harness/visible.mjs assign ${active.id} '<delegation json>' (on Windows PowerShell: --file .harness/visible/${active.id}/plan.json) before editing ${rel}`
         };
       }
       const leads = active.leads || [];

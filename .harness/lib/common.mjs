@@ -309,6 +309,17 @@ export function checkCore(root = ROOT) {
   };
 }
 
+/** Text from a file or stdin, whatever PowerShell saved it as: UTF-8 (with or without BOM) or UTF-16 LE/BE. */
+export function decodeText(buf) {
+  if (!buf || !buf.length) return '';
+  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) return buf.subarray(3).toString('utf8');
+  if (buf[0] === 0xFF && buf[1] === 0xFE) return buf.subarray(2).toString('utf16le');
+  if (buf[0] === 0xFE && buf[1] === 0xFF) { const b = Buffer.from(buf.subarray(2)); b.swap16(); return b.toString('utf16le'); }
+  // UTF-16 LE without a BOM: every second byte of ASCII text is 0
+  if (buf.length >= 4 && buf[1] === 0 && buf[3] === 0 && buf[0] !== 0) return buf.toString('utf16le');
+  return buf.toString('utf8');
+}
+
 /** `--help` / `-h` on any harness command: print the usage comment at the top of that file and exit 0. */
 export function helpIfAsked(moduleUrl, argv = process.argv.slice(2)) {
   if (!argv.includes('--help') && !argv.includes('-h')) return;
@@ -946,6 +957,80 @@ export function listProjectFiles(root, max = 400) {
   return { files: files.slice(0, max), total: files.length };
 }
 
+// Folders at depth 1 that hold helpers, samples or templates, not the app: their manifests never decide the stack.
+const STACK_HELPER_DIRS = /^(?:examples?|samples?|templates?|scripts?|tools?|docs?|tests?|__tests__|fixtures?|demos?|e2e|benchmarks?|\.[^/]+)$/i;
+const STACK_MANIFESTS = ['package.json', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'pyproject.toml', 'requirements.txt', 'setup.py', 'go.mod', 'Cargo.toml', 'composer.json', 'artisan'];
+
+/** Labels for one folder that holds a manifest ("" = the project root). Empty when the folder has none. */
+function stackLabelsFor(root, dir, files, otherDirs = []) {
+  const at = (f) => path.join(root, dir, f);
+  const has = (f) => fs.existsSync(at(f));
+  const under = dir ? files.filter((f) => f.startsWith(`${dir}/`)) : files.filter((f) => !otherDirs.some((o) => o && f.startsWith(`${o}/`)));
+  const out = [];
+  const pkg = has('package.json') ? readJsonSafe(at('package.json'), null) : null;
+  if (pkg) {
+    const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+    const hasTs = Boolean(deps.typescript || has('tsconfig.json') || under.some((f) => /\.tsx?$/i.test(f)));
+    out.push(hasTs ? 'Node.js/TypeScript' : 'Node.js');
+    const fw = [
+      ['next', 'Next.js'], ['nuxt', 'Nuxt'], ['@sveltejs/kit', 'SvelteKit'], ['svelte', 'Svelte'],
+      ['astro', 'Astro'], ['react', 'React'], ['vue', 'Vue'],
+      ['@nestjs/core', 'NestJS'], ['fastify', 'Fastify'], ['express', 'Express'], ['hono', 'Hono'],
+      ['tailwindcss', 'Tailwind'], ['electron', 'Electron']
+    ];
+    for (const [dep, label] of fw) if (deps[dep]) out.push(label);
+    const testers = [['vitest', 'Vitest'], ['jest', 'Jest'], ['@playwright/test', 'Playwright'], ['playwright', 'Playwright'], ['cypress', 'Cypress'], ['mocha', 'Mocha']];
+    for (const [dep, label] of testers) if (deps[dep] && !out.includes(label)) out.push(label);
+    if (pkg.workspaces || has('pnpm-workspace.yaml')) out.push('Workspaces');
+  }
+  const jvm = ['pom.xml', 'build.gradle', 'build.gradle.kts'].filter(has);
+  if (jvm.length) {
+    const txt = jvm.map((f) => readHeadText(at(f), 16384)).join('\n');
+    const extras = [];
+    if (/spring-boot|org\.springframework\.boot/i.test(txt)) extras.push('Spring Boot');
+    else if (/quarkus/i.test(txt)) extras.push('Quarkus');
+    else if (/micronaut/i.test(txt)) extras.push('Micronaut');
+    extras.push(jvm.includes('pom.xml') ? 'Maven' : 'Gradle');
+    const kotlin = /kotlin/i.test(txt) && !under.some((f) => /\.java$/i.test(f));
+    out.push(`${kotlin ? 'Kotlin' : 'Java'} (${extras.join(', ')})`);
+  }
+  if (has('pyproject.toml') || has('requirements.txt') || has('setup.py')) {
+    const pyTxt = [has('pyproject.toml') ? readHeadText(at('pyproject.toml'), 8192) : '', has('requirements.txt') ? readHeadText(at('requirements.txt'), 8192) : ''].join('\n');
+    const extras = [];
+    if (/\bfastapi\b/i.test(pyTxt)) extras.push('FastAPI');
+    else if (/\bdjango\b/i.test(pyTxt)) extras.push('Django');
+    else if (/\bflask\b/i.test(pyTxt)) extras.push('Flask');
+    if (has('pytest.ini') || /\bpytest\b/i.test(pyTxt)) extras.push('pytest');
+    out.push(extras.length ? `Python (${extras.join(', ')})` : 'Python');
+  }
+  if (has('go.mod')) out.push('Go');
+  if (has('Cargo.toml')) out.push('Rust');
+  if (has('composer.json') || has('artisan')) out.push(has('artisan') ? 'PHP/Laravel' : 'PHP');
+  return out;
+}
+
+/**
+ * The project's stack from its manifests at the root and in app folders one level down (backend/pom.xml,
+ * frontend/package.json), never from helper folders or stray scripts. A monorepo reads "Java (Spring Boot, Maven) in
+ * backend/ + Node.js/TypeScript, Next.js in frontend/". Source files decide only when no manifest exists at all.
+ */
+export function detectStacks(root, files = []) {
+  const dirs = [''];
+  const seen = new Set(['']);
+  for (const f of files) {
+    const parts = String(f).replace(/\\/g, '/').split('/');
+    if (parts.length !== 2 || !STACK_MANIFESTS.includes(parts[1])) continue;
+    const d = parts[0];
+    if (seen.has(d) || SKIP_DIRS.has(d) || STACK_HELPER_DIRS.test(d)) continue;
+    seen.add(d); dirs.push(d);
+  }
+  const groups = dirs.map((d) => ({ dir: d, labels: stackLabelsFor(root, d, files, dirs) })).filter((g) => g.labels.length);
+  if (!groups.length) return files.some((f) => /\.py$/i.test(f)) ? ['Python'] : [];
+  if (groups.length === 1 && !groups[0].dir) return groups[0].labels;
+  const describe = (g) => `${g.labels.join(', ')}${g.dir ? ` in ${g.dir}/` : ''}`;
+  return [groups.map(describe).join(' + ')];
+}
+
 /**
  * Zero-token repository intelligence summary for planners, orchestrators, and briefs:
  * stack & test tools, top directory counts, key entrypoints/configs, and recent git hotspots.
@@ -955,39 +1040,7 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
   const { files, total } = listProjectFiles(root, maxFiles);
   if (!files.length && !pkg) return '';
 
-  const exists = (f) => fs.existsSync(path.join(root, f));
-  const stack = [];
-  if (pkg) {
-    const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
-    const hasTs = Boolean(deps.typescript || exists('tsconfig.json') || files.some((f) => /\.tsx?$/i.test(f)));
-    stack.push(hasTs ? 'Node.js/TypeScript' : 'Node.js');
-    const fw = [
-      ['next', 'Next.js'], ['nuxt', 'Nuxt'], ['@sveltejs/kit', 'SvelteKit'], ['svelte', 'Svelte'],
-      ['astro', 'Astro'], ['react', 'React'], ['vue', 'Vue'],
-      ['@nestjs/core', 'NestJS'], ['fastify', 'Fastify'], ['express', 'Express'], ['hono', 'Hono'],
-      ['tailwindcss', 'Tailwind'], ['electron', 'Electron']
-    ];
-    for (const [dep, label] of fw) if (deps[dep]) stack.push(label);
-    const testers = [['vitest', 'Vitest'], ['jest', 'Jest'], ['@playwright/test', 'Playwright'], ['playwright', 'Playwright'], ['cypress', 'Cypress'], ['mocha', 'Mocha']];
-    for (const [dep, label] of testers) if (deps[dep] && !stack.includes(label)) stack.push(label);
-    if (pkg.workspaces || exists('pnpm-workspace.yaml')) stack.push('Workspaces');
-  }
-  if (exists('pyproject.toml') || exists('requirements.txt') || exists('setup.py') || files.some((f) => /\.py$/i.test(f))) {
-    const pyTxt = [
-      exists('pyproject.toml') ? readHeadText(path.join(root, 'pyproject.toml'), 8192) : '',
-      exists('requirements.txt') ? readHeadText(path.join(root, 'requirements.txt'), 8192) : ''
-    ].join('\n');
-    const extras = [];
-    if (/\bfastapi\b/i.test(pyTxt)) extras.push('FastAPI');
-    else if (/\bdjango\b/i.test(pyTxt)) extras.push('Django');
-    else if (/\bflask\b/i.test(pyTxt)) extras.push('Flask');
-    if (exists('pytest.ini') || /\bpytest\b/i.test(pyTxt)) extras.push('pytest');
-    stack.push(extras.length ? `Python (${extras.join(', ')})` : 'Python');
-  }
-  if (exists('go.mod')) stack.push('Go');
-  if (exists('Cargo.toml')) stack.push('Rust');
-  if (exists('composer.json') || exists('artisan')) stack.push(exists('artisan') ? 'PHP/Laravel' : 'PHP');
-
+  const stack = detectStacks(root, files);
   const dirCounts = new Map();
   for (const f of files) {
     const n = f.replace(/\\/g, '/');

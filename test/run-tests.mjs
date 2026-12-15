@@ -7776,6 +7776,181 @@ await test('v1.0.50 multi-agent execution hardening: role-less HARNESS_WORKER_FI
   spawnSync('git', ['worktree', 'remove', '--force', wtAuto], { cwd: proj });
 });
 
+
+// ───────────── v1.0.52 field feedback (Antigravity on Windows 11, PowerShell 5.1, a 3,177-file Spring Boot + Next.js repo) ─────────────
+
+const visIn = (d, input, ...a) => spawnSync(process.execPath, ['.harness/visible.mjs', ...a], { cwd: d, env, encoding: 'utf8', input, timeout: 60000 });
+const gitRepoSandbox = () => {
+  const d = sandbox();
+  const G = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+  G('init', '-q', '-b', 'main'); G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  return { d, G };
+};
+
+await test('P0 PowerShell-safe JSON: assign/verify/judge take --file (UTF-8 BOM and UTF-16 from PowerShell) and --stdin; quote-stripped JSON gets a hint and does not use up an attempt', () => {
+  const d = sandbox();
+  const plan = JSON.stringify({ assignments: [{ lead: 'lead-dev', goal: 'write it — ស្វាគមន៍', files: ['src/h.js'] }] });
+  // 1. --file with a UTF-16 LE file (what PowerShell Out-File writes), kept inside .harness/
+  const id1 = runIdOf(vis(d, 'brief', '--goal', 'Add helper', '--check', PASS));
+  const f16 = path.join(d, '.harness', 'visible', id1, 'plan.json');
+  fs.writeFileSync(f16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(plan, 'utf16le')]));
+  const quoteless = vis(d, 'assign', id1, '{assignments:[{lead:lead-dev,goal:x,files:[src/h.js]}]}');
+  assert(quoteless.status === 1 && /removed the double quotes/.test(quoteless.stderr) && /--file \.harness\/visible\//.test(quoteless.stderr) && /not counted as an attempt/.test(quoteless.stderr), quoteless.stderr);
+  assert(runJson(d, id1).assignAttempts === 0, 'a quote-stripped JSON must not use up an attempt');
+  const a1 = vis(d, 'assign', id1, '--file', f16);
+  assert(a1.status === 0 && /DELEGATION OK/.test(a1.stdout) && /ស្វាគមន៍/.test(a1.stdout), a1.stdout + a1.stderr);
+  // 2. verify --reports-file with UTF-8 BOM; a malformed inline summary warns but the check still runs
+  agentsWrite(d, [['src/h.js', 'export const h = 1;\n']]);
+  const rf = path.join(d, '.harness', 'visible', id1, 'reports.json');
+  fs.writeFileSync(rf, `﻿${JSON.stringify({ 'lead-dev': 'wrote src/h.js' })}`);
+  const v1 = vis(d, 'verify', id1, '--reports-file', rf);
+  assert(v1.status === 0 && /PASSED ✔/.test(v1.stdout) && /says: wrote src\/h\.js/.test(v1.stdout), v1.stdout + v1.stderr);
+  // 3. judge --stdin
+  const S = { correctness: 5, acceptance: 5, tests: 5, rootCause: 5, safety: 5, intentFit: 5, states: 'n/a', craft: 'n/a' };
+  const verdict = JSON.stringify({ verdict: 'APPROVE', scores: S, doneVsGood: { intent: 'a tiny helper other modules can import', weak: ['no test yet for the helper'] }, findings: [] });
+  const j = visIn(d, verdict, 'judge', id1, '--agent', 'reviewer', '--stdin');
+  assert(j.status === 0 && /APPROVED/.test(j.stdout), j.stdout + j.stderr);
+  // 4. assign --stdin, verify --stdin, verify with a quote-stripped --reports (warns, still verifies)
+  const id2 = runIdOf(vis(d, 'brief', '--goal', 'Second helper', '--check', PASS));
+  const a2 = visIn(d, plan.replace('src/h.js', 'src/i.js'), 'assign', id2, '--stdin');
+  assert(a2.status === 0 && /DELEGATION OK/.test(a2.stdout), a2.stdout + a2.stderr);
+  agentsWrite(d, [['src/i.js', 'export const i = 1;\n']]);
+  const v2 = vis(d, 'verify', id2, '--reports', '{lead-dev:wrote it}');
+  assert(v2.status === 0 && /PASSED ✔/.test(v2.stdout) && /removed the double quotes/.test(v2.stderr) && /--reports-file/.test(v2.stderr), v2.stdout + v2.stderr);
+  // 5. a missing --file is a clear error, not a stack trace; an in-project input file gets a warning
+  const id3 = runIdOf(vis(d, 'brief', '--goal', 'Third', '--check', PASS));
+  const miss = vis(d, 'assign', id3, '--file', 'nope.json');
+  assert(miss.status === 1 && /Cannot read --file nope\.json: no such file/.test(miss.stderr) && !/at .*\.mjs:\d+/.test(miss.stderr), miss.stderr);
+  fs.writeFileSync(path.join(d, 'plan.json'), plan.replace('src/h.js', 'src/k.js'));
+  const inProj = vis(d, 'assign', id3, '--file', 'plan.json');
+  assert(inProj.status === 0 && /inside the project/.test(inProj.stderr), inProj.stderr);
+  assert(/--stdin/.test(vis(d, '--help').stdout) && /--file/.test(vis(d, 'brief', '--help').stdout), '--help must document --stdin and --file');
+  const common2 = common;
+  assert(common2.decodeText(Buffer.from([0xfe, 0xff, 0x00, 0x7b, 0x00, 0x7d])) === '{}' && common2.decodeText(Buffer.from('{}', 'utf16le')) === '{}', 'UTF-16 BE and BOM-less UTF-16 LE are decoded');
+});
+
+await test('P1 fast brief: with --files in a git project only the scoped files are hashed/copied (out-of-scope edits still caught and reverted); media files are left out of "Project files"', () => {
+  const { d, G } = gitRepoSandbox();
+  fs.mkdirSync(path.join(d, 'src'), { recursive: true }); fs.mkdirSync(path.join(d, 'lib'), { recursive: true });
+  for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(d, `screen${i}.png`), 'x');
+  for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(d, 'lib', `m${i}.js`), `export const m${i} = ${i};\n`);
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'export const a = 1;\n');
+  G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'files');
+  fs.writeFileSync(path.join(d, 'notes.txt'), 'human work in progress\n'); // dirty before the run: watched and kept
+  const b = vis(d, 'brief', '--goal', 'Tweak a', '--files', 'src/a.js', '--check', PASS); const id = runIdOf(b);
+  assert(b.status === 0 && id, b.stdout + b.stderr);
+  const base = runJson(d, id).baseline;
+  assert(base.scoped === true && 'src/a.js' in base.files && 'notes.txt' in base.files && !('lib/m1.js' in base.files) && !('screen1.png' in base.files), JSON.stringify(Object.keys(base.files)));
+  const list = b.stdout.split('Project files')[1] || '';
+  assert(!/\.png/.test(list) && /lib\/m1\.js/.test(list) && /40 image\/media\/archive file\(s\) not listed/.test(list), list);
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'tweak', files: ['src/a.js'] }])).status === 0);
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'export const a = 2;\n');
+  fs.writeFileSync(path.join(d, 'lib', 'm1.js'), 'hacked\n'); // tracked, outside scope
+  fs.writeFileSync(path.join(d, 'stray.js'), 'new\n'); // untracked, outside scope
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && /lib\/m1\.js: not inside any lead's assigned files/.test(v.stdout) && /stray\.js: not inside/.test(v.stdout), v.stdout);
+  assert(read(d, 'lib/m1.js') === 'export const m1 = 1;\n' && !fs.existsSync(path.join(d, 'stray.js')) && read(d, 'notes.txt') === 'human work in progress\n' && read(d, 'src/a.js') === 'export const a = 2;\n', 'out-of-scope edits must be reverted, human WIP and in-scope work kept');
+  const v2 = vis(d, 'verify', id);
+  assert(v2.status === 0 && /PASSED ✔/.test(v2.stdout), v2.stdout);
+  // not a git project: the full snapshot is kept (nothing else could see an out-of-scope edit)
+  const nd = sandbox();
+  const nb = vis(nd, 'brief', '--goal', 'x', '--files', 'src/a.js', '--check', PASS);
+  assert(runJson(nd, runIdOf(nb)).baseline.scoped === false, 'without git the scoped shortcut must not be used');
+});
+
+await test('P1 quick: one step creates AND assigns a single-lead run (lead auto-picked from scope); bad input never leaves a run behind; verify still enforces scope', () => {
+  const d = sandbox();
+  const q = vis(d, 'quick', '--goal', 'Fix the typo in the spec', '--files', 'docs/spec.md', '--check', existsCheck('docs/spec.md'));
+  const id = runIdOf(q);
+  assert(q.status === 0 && id && /DELEGATION OK/.test(q.stdout) && /lead-ba · Fix the typo/.test(q.stdout) && /QUICK RUN READY/.test(q.stdout) && !/Project files/.test(q.stdout), q.stdout + q.stderr);
+  assert(runJson(d, id).status === 'DELEGATED' && runJson(d, id).userAllowed.join() === 'docs/spec.md', JSON.stringify(runJson(d, id)));
+  agentsWrite(d, [['docs/spec.md', '# Spec\n'], ['docs/other.md', 'not mine\n']]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && /docs\/other\.md: not inside/.test(v.stdout) && !fs.existsSync(path.join(d, 'docs', 'other.md')), v.stdout);
+  assert(vis(d, 'verify', id).status === 0, 'second verify passes once the stray file is gone');
+  // refusals create nothing
+  const before = fs.readdirSync(path.join(d, '.harness', 'visible')).length;
+  const mixed = vis(d, 'quick', '--goal', 'x', '--files', 'docs/a.md,src/a.js');
+  assert(mixed.status === 1 && /No single lead owns all/.test(mixed.stderr), mixed.stderr);
+  const wrong = vis(d, 'quick', '--goal', 'x', '--files', 'docs/a.md', '--lead', 'lead-dev');
+  assert(wrong.status === 1 && /quick refused, nothing was created/.test(wrong.stderr), wrong.stderr);
+  assert(vis(d, 'quick', '--goal', 'x').status === 1 && vis(d, 'quick', '--goal', 'x', '--files', 'a,b,c,d,e,f').status === 1, 'usage and size limits');
+  assert(fs.readdirSync(path.join(d, '.harness', 'visible')).length === before, 'a refused quick must not create a run');
+  const allow = json(path.join(REPO, '.claude', 'settings.json')).permissions.allow;
+  assert(allow.includes('Bash(node .harness/visible.mjs quick:*)'), 'quick must be allowed like brief/assign');
+});
+
+await test('P1 anti-cheat: browser storage/clipboard fallbacks and catches with a stated reason are not flagged; bare empty catches still are', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-catch-'));
+  const cases = {
+    'store.js': ['try { localStorage.setItem("k", v); } catch { /* private mode */ }', false],
+    'clip.js': ['navigator.clipboard.writeText(t).catch(() => {});', false],
+    'sess.js': ['try {\n  sessionStorage.removeItem("x");\n} catch (e) {}', false],
+    'why.js': ['try {\n  fs.mkdirSync(d);\n} catch (e) {\n  // the folder may already exist on a second run\n}', false],
+    'bare.js': ['try { go(); } catch {}', true],
+    'ignore.js': ['try { go(); } catch { /* ignore */ }', true],
+    'promise.js': ['fetch(u).catch(() => null);', true],
+    'mixed.js': ['try { localStorage.x = 1; } catch {}\ntry { save(); } catch {}', true],
+    'commented.js': ['// } catch {}\nexport const x = 1;', false]
+  };
+  const cur = {};
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  for (const [f, [c]] of Object.entries(cases)) { fs.writeFileSync(path.join(root, 'src', f), `${c}\n`); cur[`src/${f}`] = `h-${f}`; }
+  const r = gov.auditPatchSignals({ baseFiles: {}, curFiles: cur, root });
+  for (const [f, [, flagged]] of Object.entries(cases)) assert(r.emptyCatches.includes(`src/${f}`) === flagged, `${f}: expected ${flagged ? '' : 'NOT '}flagged, got ${JSON.stringify(r.emptyCatches)}`);
+});
+
+await test('P2 stack detection: manifests at the root and in app folders decide (Java + Next.js monorepo), helper folders and stray .py scripts do not', () => {
+  const mk = (files) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-stack-')); for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), c); } return d; };
+  const mono = mk({
+    'backend/pom.xml': '<project><parent><artifactId>spring-boot-starter-parent</artifactId></parent></project>',
+    'backend/src/main/java/App.java': 'class App {}',
+    'frontend/package.json': JSON.stringify({ dependencies: { next: '14.0.0', react: '18.0.0' }, devDependencies: { typescript: '5.0.0' } }),
+    'tools/gen/make.py': 'print(1)', 'scripts/requirements.txt': 'requests', 'screen.png': 'x'
+  });
+  const m = common.buildRepoMap(mono);
+  assert(/^Stack: Java \(Spring Boot, Maven\) in backend\/ \+ Node\.js\/TypeScript, Next\.js, React in frontend\/$/m.test(m) && !/Python/.test(m), m);
+  const nodeOnly = mk({ 'package.json': JSON.stringify({ dependencies: { express: '4.0.0' } }), 'scripts/x.py': 'print(1)' });
+  assert(/^Stack: Node\.js, Express$/m.test(common.buildRepoMap(nodeOnly)), common.buildRepoMap(nodeOnly));
+  const gradle = mk({ 'build.gradle.kts': 'plugins { kotlin("jvm"); id("org.springframework.boot") }', 'src/main/kotlin/A.kt': 'class A' });
+  assert(/^Stack: Kotlin \(Spring Boot, Gradle\)$/m.test(common.buildRepoMap(gradle)), common.buildRepoMap(gradle));
+  const pyOnly = mk({ 'run.py': 'print(1)' });
+  assert(/^Stack: Python$/m.test(common.buildRepoMap(pyOnly)), 'source files still decide when there is no manifest at all');
+});
+
+await test('P2 verify --screenshot: evidence attached in the same step when UI changed and the check passed; refused early on a missing file; ignored when no UI changed', () => {
+  const d = sandbox();
+  const cfgF = path.join(d, '.harness', 'config.json'); const cfg = json(cfgF); cfg.review = { ...(cfg.review || {}), required: false, visual: true }; fs.writeFileSync(cfgF, JSON.stringify(cfg, null, 2));
+  const id = runIdOf(vis(d, 'brief', '--goal', 'Restyle the card', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-ux', goal: 'restyle', files: ['src/card.css'] }])).status === 0);
+  agentsWrite(d, [['src/card.css', '.card { padding: 8px; }\n']]);
+  const missing = vis(d, 'verify', id, '--screenshot', path.join(d, '.harness', 'nope.png'), '--note', 'desktop width, light theme');
+  assert(missing.status === 1 && /Screenshot not found/.test(missing.stderr) && runJson(d, id).status === 'DELEGATED' && runJson(d, id).cycles === 0, 'a missing screenshot must be refused before the check runs: ' + missing.stderr);
+  const shot = path.join(os.tmpdir(), `harness-vshot-${process.pid}-${Date.now()}.png`); fs.writeFileSync(shot, makePng(390, 600));
+  const v = vis(d, 'verify', id, '--screenshot', shot, '--note', '390px wide, light theme, card hover state');
+  assert(v.status === 0 && /PASSED ✔/.test(v.stdout) && /VISUAL EVIDENCE attached/.test(v.stdout) && /the run is DONE/.test(v.stdout), v.stdout + v.stderr);
+  assert(runJson(d, id).visual?.how === 'screenshot' && runJson(d, id).visual.screenshots.length === 1, JSON.stringify(runJson(d, id).visual));
+  const id2 = runIdOf(vis(d, 'brief', '--goal', 'Helper', '--check', PASS));
+  assert(vis(d, 'assign', id2, deleg([{ lead: 'lead-dev', goal: 'helper', files: ['src/h.js'] }])).status === 0);
+  agentsWrite(d, [['src/h.js', 'export const h = 1;\n']]);
+  const v2 = vis(d, 'verify', id2, '--screenshot', shot, '--note', 'not a UI change at all here');
+  assert(v2.status === 0 && /Screenshot not needed/.test(v2.stdout) && !runJson(d, id2).visual, v2.stdout);
+});
+
+await test('self-healing: a failed verify prints and saves a ready retry prompt for the responsible lead (diagnosis, check output, scope, root-cause rule); the last try and a repeated error say so', () => {
+  const d = sandbox();
+  const id = runIdOf(vis(d, 'brief', '--goal', 'Make the check pass', '--check', 'node -e "process.exit(require(\'fs\').readFileSync(\'src/a.js\',\'utf8\').includes(\'ok\')?0:(console.error(\'AssertionError: expected ok in src/a.js\'),1))"'));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'write ok into src/a.js', files: ['src/a.js'] }, { lead: 'lead-ba', goal: 'spec', files: ['docs/a.md'] }])).status === 0);
+  agentsWrite(d, [['src/a.js', 'bad\n'], ['docs/a.md', 'spec\n']]);
+  const v1 = vis(d, 'verify', id);
+  assert(v1.status === 1 && /SELF-HEALING: send/.test(v1.stdout) && /===== retry: lead-dev/.test(v1.stdout) && /RETRY 1\/3/.test(v1.stdout) && /AssertionError: expected ok/.test(v1.stdout) && /Symptom, Root Cause and Blast Radius/.test(v1.stdout) && /ONLY these files\/folders: src\/a\.js/.test(v1.stdout), v1.stdout);
+  assert(fs.existsSync(path.join(d, '.harness', 'visible', id, 'retry-lead-dev.md')), 'the retry prompt is saved with the run');
+  const v2 = vis(d, 'verify', id);
+  assert(v2.status === 1 && /RETRY 2\/3/.test(v2.stdout) && /LAST try/.test(v2.stdout) && /SAME error happened twice/.test(v2.stdout), v2.stdout);
+  const v3 = vis(d, 'verify', id);
+  assert(v3.status === 1 && !/SELF-HEALING/.test(v3.stdout) && runJson(d, id).status === 'HALTED_HITL_REQUIRED', 'no retry prompt once a human must decide: ' + v3.stdout.slice(-400));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

@@ -130,6 +130,23 @@ Harness ដឹងពី *របៀប* ធ្វើការងារ ហើយ 
 ការប្តូរឈ្មោះ, ការរៀបទម្រង់ និងកិច្ចការទម្លាប់ផ្សេងៗ។ ឆ្លើយ "skip" នឹងបន្តភ្លាមៗ ហើយមិនសួរម្តងទៀតក្នុង session នោះ។ ចម្លើយប្រើសម្រាប់ run នោះ
 ហើយត្រូវរក្សាទុកក្នុងឯកសារមូលដ្ឋានគ្រឹះតែបន្ទាប់ពីអ្នកឆ្លើយ yes (តាម `lead-ba` ដែលអាចកែតែឯកសារនោះប៉ុណ្ណោះ)។
 
+## ការកែតូច Windows និង repository ធំ (v1.0.52)
+
+- **ជំហានតែមួយសម្រាប់ការកែតូច៖** `node .harness/visible.mjs quick --goal "…" --files "docs/a.md" [--lead lead-ba] [--check "…"]`
+  បង្កើត run ហើយ assign ទៅ lead តែម្នាក់ (បើមិនដាក់ `--lead` វារើសតាម scope របស់ team)។ ផែនការត្រូវពិនិត្យមុនបង្កើត run ហើយ
+  baseline, charter paths, ការ revert ក្រៅ scope និង `verify` នៅដដែល។ ការងារធំនៅតែប្រើ `brief` + `assign`។
+- **JSON ដោយគ្មានបញ្ហា quote៖** `assign`, `verify --reports` និង `judge --verdict` អាចអាន JSON ពី file (`--file`, `--reports-file`)
+  ឬពី stdin (`--stdin`)។ Windows PowerShell 5.1 លុប double quote ពី JSON argument ដូច្នេះសូមរក្សាទុក JSON ជា
+  `.harness/visible/<run>/plan.json` ហើយប្រើ `--file`។ File ដែល PowerShell រក្សាទុក (UTF-8 មាន BOM ឬ UTF-16) អានបានត្រឹមត្រូវ។
+  រក្សា file នៅក្នុង `.harness/` ព្រោះ file ថ្មីនៅកន្លែងផ្សេងក្នុង project ត្រូវរាប់ថាជាការកែក្រៅ scope ពេល verify។
+- **brief លឿនក្នុង repository ធំ៖** ពេលមាន `--files` ក្នុង git project, `brief` អាន និងចម្លងតែ file ទាំងនោះ និង file ដែល `git status`
+  ឃើញថាបានប្ដូរ។ ការកែក្រៅ scope នៅតែត្រូវចាប់ និង revert។ `Project files` មិនរាប់រូបភាព វីដេអូ PDF និង archive ទេ ហើយបន្ទាត់ Stack
+  អាន folder app នីមួយៗ (ឧ. `Java (Spring Boot, Maven) in backend/ + Node.js/TypeScript, Next.js in frontend/`)។
+- **ភស្តុតាងក្នុងជំហានតែមួយ៖** `verify <run> --screenshot shot.png --note "390px, dark"` ភ្ជាប់ screenshot ពេល check ជាប់ ហើយ UI បានប្ដូរ។
+- **ជួសជុលខ្លួនឯងក្រោយបរាជ័យ៖** ពេល `verify` ធ្លាក់ វាបង្ហាញ retry prompt រួចរាល់សម្រាប់ lead ដែលទទួលខុសត្រូវ (diagnosis, ចុងលទ្ធផល check,
+  scope និងច្បាប់ root-cause) ហើយរក្សាទុកជា `.harness/visible/<run>/retry-<lead>.md`។ `catch` ទទេដែលការពារ localStorage ឬ clipboard
+  ឬមាន comment ពន្យល់មូលហេតុ លែងបង្ហាញការព្រមាន anti-cheat ទៀតហើយ។
+
 ## ៨. ការកែលម្អបន្ថែម
 
 - test មិនខូចទៀតទេ ពេលមានការងារក្នុង backlog ឬមាន run កំពុងបើក (`sandbox()` ក្នុង `test/run-tests.mjs`)។

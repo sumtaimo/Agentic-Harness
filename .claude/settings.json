@@ -24,6 +24,7 @@
       "Bash(node .harness/memory.mjs learn:*)",
       "Bash(node .harness/visible.mjs brief:*)",
       "Bash(node .harness/visible.mjs assign:*)",
+      "Bash(node .harness/visible.mjs quick:*)",
       "Bash(node .harness/visible.mjs verify:*)",
       "Bash(node .harness/visible.mjs visual attach:*)",
       "Bash(node .harness/visible.mjs visual reject:*)",

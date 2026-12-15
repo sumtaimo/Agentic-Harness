@@ -11,9 +11,11 @@
  *
  *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>]
  *   node .harness/visible.mjs brief  --next [--auto-session <id>] [--editor <name>]   take the highest-priority READY backlog item
- *   node .harness/visible.mjs assign <run> '<delegation json>' [--editor <name>]       validate delegation, print each agent's prompt
- *   node .harness/visible.mjs verify <run> [--reports '<json {lead: "one-line report"}>']
- *   node .harness/visible.mjs judge  <run> --agent reviewer|security (--verdict '<json or report>' | --file <path>)   LLM judge gate after PASSED
+ *   node .harness/visible.mjs quick  --goal "<small change>" --files "a,b" [--lead <id>] [--check "<cmd>"] [--editor <name>]
+ *                                    brief + assign in ONE step for a small 1-3 file change (one lead; same scope, charter and verify rules)
+ *   node .harness/visible.mjs assign <run> ('<delegation json>' | --file <plan.json> | --stdin) [--editor <name>]   validate delegation, print each agent's prompt
+ *   node .harness/visible.mjs verify <run> [--reports '<json {lead: "one-line report"}>' | --reports-file <path> | --stdin] [--screenshot <png>[,<png>] --note "<what it shows>"]
+ *   node .harness/visible.mjs judge  <run> --agent reviewer|security (--verdict '<json or report>' | --file <path> | --stdin)   LLM judge gate after PASSED
  *   node .harness/visible.mjs visual attach  <run> --screenshot <png>[,<png>] --note "<what it shows>"   visual gate (UI changed): attach screenshot evidence
  *   node .harness/visible.mjs visual confirm <run> --by "<name>" [--note "…"]   visual gate: a human looked and said yes (Claude Code asks the human)
  *   node .harness/visible.mjs visual reject  <run> --reason "<what is wrong>"     visual gate: not good enough (REVIEW_BLOCKED, fix, verify again)
@@ -22,6 +24,12 @@
  *   node .harness/visible.mjs propose <auto-session> '<tasks json>'   (autonomous mode) add READY tasks to the backlog
  *   node .harness/visible.mjs status | report <run>
  *
+ * JSON on Windows PowerShell 5.1: it strips the double quotes from a JSON argument, so save the JSON to a file and pass
+ * --file (best: keeps non-English text intact) or pipe it with --stdin. Keep the file inside .harness/ (for example
+ * .harness/visible/<run>/plan.json): a new file elsewhere in the project counts as an out-of-scope change at verify.
+ *   node .harness/visible.mjs assign <run> --file .harness/visible/<run>/plan.json
+ * A file saved by PowerShell (UTF-8 with BOM, or UTF-16 from Out-File) is read correctly.
+ *
  * Exit codes: 0 ok · 1 error/rejected · 2 escalated to the human · 3 auto budget used · 4 paused (unfinished/failed run)
  *             5 charter objectives not filled · 6 nothing READY · 7 daily usage cap reached
  */
@@ -29,12 +37,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, FILES, ensureDirs, loadConfig, readJsonSafe, atomicWriteJson, listProjectFiles, detectVerifyCmd, buildRepoMap, memoryContext, recordSession, remember, normalizeTarget, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis, helpIfAsked, pendingCostReasons, aiUsageSince, usageTodayLine } from './lib/common.mjs';
+import { fileURLToPath } from 'node:url';
+import { ROOT, FILES, ensureDirs, loadConfig, readJsonSafe, atomicWriteJson, listProjectFiles, detectVerifyCmd, buildRepoMap, memoryContext, recordSession, remember, normalizeTarget, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis, helpIfAsked, decodeText, pendingCostReasons, aiUsageSince, usageTodayLine } from './lib/common.mjs';
 helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
-import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
+import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, gitScopedSnapshotUsable, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
 
 if (process.env.HARNESS_WORKER === '1') { console.error('Harness workers must not use the editor workflow.'); process.exit(2); }
 ensureDirs();
@@ -47,7 +56,7 @@ const PLACEHOLDER = /\(describe your product goals here/;
 const config = loadConfig();
 const argv = process.argv.slice(2);
 const [cmd = 'status', ...rest] = argv;
-const BOOLEAN_FLAGS = new Set(['--next', '--force', '--prompt', '--json', '--bugfix']);
+const BOOLEAN_FLAGS = new Set(['--next', '--force', '--prompt', '--json', '--bugfix', '--stdin', '--compact']);
 const flag = (n) => {
   const eq = rest.find((a) => a.startsWith(`${n}=`));
   if (eq !== undefined) return eq.slice(n.length + 1);
@@ -55,6 +64,7 @@ const flag = (n) => {
   return i > -1 ? rest[i + 1] : undefined;
 };
 const has = (n) => rest.includes(n);
+const given = (n) => has(n) || rest.some((a) => a.startsWith(`${n}=`));
 const positional = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[i - 1].startsWith('--') && !rest[i - 1].includes('=') && !BOOLEAN_FLAGS.has(rest[i - 1])));
 
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
@@ -72,11 +82,53 @@ function loadRun(id) {
 const saveRun = (r) => { fs.mkdirSync(runDir(r.id), { recursive: true }); atomicWriteJson(path.join(runDir(r.id), 'run.json'), r); };
 const allRuns = () => listVisibleRuns();
 
-function snapshot(scope = [], baseFiles = null) {
-  try { return captureSnapshot(scope, baseFiles, { maxFiles: MAX_FILES }); }
+function snapshot(scope = [], baseFiles = null, scoped = false) {
+  try { return captureSnapshot(scope, baseFiles, { maxFiles: MAX_FILES, scoped }); }
   catch (e) { die(e.message); }
 }
 const restoreFiles = restoreVisibleFiles;
+
+// ───────────────────────────── JSON input (inline, --file, --stdin) ─────────────────────────────
+
+/** JSON whose double quotes a shell (PowerShell 5.1) removed: braces and colons, but no quote at all. */
+const quoteStripped = (raw) => /[{[]/.test(raw) && /:/.test(raw) && !/["']/.test(raw);
+const powershellHint = (cmdLine, file = '.harness/visible/<RUN_ID>/plan.json', fileFlag = '--file') => `Your shell probably removed the double quotes (Windows PowerShell 5.1 does this to JSON arguments). Pass the JSON another way:\n  - save it to a file (best: keeps non-English text intact):   ${cmdLine} ${fileFlag} ${file}\n  - or pipe it:   Get-Content ${file} -Raw | ${cmdLine} --stdin\n  Keep the file inside .harness/ (or your temp folder): a new file elsewhere in the project counts as an out-of-scope change at verify.`;
+
+/**
+ * Read a JSON (or text) input given inline, with --file <path> (or another file flag), or on stdin (--stdin or "-").
+ * Returns { raw, from }. Dies with a clear message when the file cannot be read or stdin is empty.
+ */
+function readInput({ inline, fileFlags = ['--file'], stdin = false, what = 'input', fallbackStdin = false }) {
+  for (const ff of fileFlags) {
+    if (!given(ff)) continue;
+    const f = flag(ff);
+    if (!f || f.startsWith('--')) die(`Give a path after ${ff} (for example: ${ff} plan.json).`);
+    let raw; try { raw = decodeText(fs.readFileSync(path.resolve(f))); } catch (e) { die(`Cannot read ${ff} ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+    const rel = path.relative(ROOT, path.resolve(f)).split(path.sep).join('/');
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !/^\.harness\//.test(rel)) console.error(`⚠ ${f} is inside the project: a file created there during a run counts as an out-of-scope change at verify (it is reverted). Next time keep it in .harness/visible/<RUN_ID>/ or your temp folder.`);
+    return { raw, from: f };
+  }
+  if (stdin || inline === '-' || (fallbackStdin && inline === undefined)) {
+    if (process.stdin.isTTY) die(`No ${what} on stdin. Pipe it in (Get-Content plan.json -Raw | node .harness/visible.mjs … --stdin), or use --file <path>.`);
+    let buf; try { buf = fs.readFileSync(0); } catch (e) { die(`Cannot read the ${what} from stdin: ${e.message}`); }
+    const raw = decodeText(buf);
+    if (!raw.trim()) die(`The ${what} on stdin was empty.`);
+    return { raw, from: 'stdin' };
+  }
+  return { raw: inline, from: inline === undefined ? null : 'argument' };
+}
+
+/** JSON.parse with a message that says where it broke and what to do (never a stack trace). */
+function parseJsonText(raw, what, cmdLine, file, fileFlag) {
+  const text = String(raw ?? '').replace(/^\uFEFF/, '').trim();
+  try { return JSON.parse(text); } catch (e) {
+    const pos = Number((String(e.message).match(/position (\d+)/) || [])[1]);
+    const near = Number.isFinite(pos) ? ` near: ${JSON.stringify(text.slice(Math.max(0, pos - 20), pos + 20))}` : '';
+    const err = new Error(`The ${what} is not valid JSON (${String(e.message).replace(/^Unexpected token/, 'unexpected token').slice(0, 120)})${near}.${quoteStripped(text) ? `\n${powershellHint(cmdLine, file, fileFlag)}` : ''}`);
+    err.quoteStripped = quoteStripped(text);
+    throw err;
+  }
+}
 
 // ───────────────────────────── helpers: team, prompts, reports ─────────────────────────────
 
@@ -258,7 +310,11 @@ function brief() {
     return { lines, failed: !r.fetched.length && r.wanted.length ? `${r.wanted.map((w) => w.name).join(', ')} not added (${r.skipped})` : '' };
   })();
   const scopeGlobs = userAllowed.length ? userAllowed : charter.allowedPaths;
-  const snap = snapshot(scopeGlobs);
+  // With an explicit --files list in a git project, only those files (plus whatever git sees changed) are hashed and
+  // copied: a 3,000-file repository no longer costs a full-tree read for a 2-file change. Out-of-scope edits are still
+  // caught (git status) and reverted (git checkout), exactly like the large-project mode.
+  const gitScope = userAllowed.length > 0 && gitScopedSnapshotUsable(ROOT);
+  const snap = snapshot(scopeGlobs, null, gitScope);
   const rollbackAvailable = snap.bytes <= MAX_BASELINE_BYTES;
   const baseDirRel = path.posix.join('.harness', 'visible', id, 'baseline');
   // secrets (.env*) are compared by hash only: they are never copied into the baseline
@@ -277,9 +333,10 @@ function brief() {
   };
   saveRun(run);
   if (item) updateBacklogItem(item.id, { status: 'IN_PROGRESS', startedAt: new Date().toISOString(), visibleRun: id });
-  const { files } = listProjectFiles(ROOT, 60);
+  const compact = has('--compact');
+  const listed = compact ? { files: [], hidden: 0 } : projectFileSummary(60);
   const memory = memoryContext(config, { query: { title: run.title, goal, files: userAllowed } });
-  const repoMap = buildRepoMap(ROOT, { maxChars: 1200 });
+  const repoMap = compact ? '' : buildRepoMap(ROOT, { maxChars: 1200 });
   console.log(`RUN_ID=${id}`);
   console.log(`\nORCHESTRATOR BRIEF — run ${id}${auto ? ' (autonomous mode)' : ''}${run.bugfix ? ' (bugfix)' : ''}`);
   if (editor !== 'claude-code') console.log(`Editor: ${editorDisplayName(editor)}`);
@@ -304,10 +361,64 @@ function brief() {
   if (run.bugfix) {
     console.log("\nBugfix workflow (Red-Green option): assign lead-qa and lead-dev in ONE assign call (run lead-qa first [Red] to confirm the bug test fails, then run lead-dev [Green] before verify) — or run two separate brief runs — and require Symptom / Root Cause / Blast Radius in lead-dev's report.");
   }
-  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<their one-line report>"}'\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
+  if (compact) { if (memory) console.log(`\nRules the user taught:\n${memory}`); return run; }
+  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n     On Windows PowerShell (it strips JSON quotes): save the JSON as .harness/visible/${id}/plan.json and add --file .harness/visible/${id}/plan.json (or pipe it with --stdin).\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<their one-line report>"}'   (or --reports-file .harness/visible/${id}/reports.json / --stdin; add --screenshot <png> --note "…" when UI changed)\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
   if (memory) console.log(`\nRules the user taught:\n${memory}`);
   if (repoMap) console.log(`\nRepo summary:\n${repoMap}`);
-  console.log(`\nProject files (first ${files.length}):\n${files.join('\n') || '(empty project)'}`);
+  console.log(`\nProject files (first ${listed.files.length}${listed.hidden ? `; ${listed.hidden} image/media/archive file(s) not listed` : ''}):\n${listed.files.join('\n') || '(empty project)'}`);
+  return run;
+}
+
+/** Files that are images, video, audio, documents or archives: noise in a list meant to show the code and docs. */
+const MEDIA_FILE_RE = /\.(?:png|jpe?g|webp|gif|bmp|ico|tiff?|avif|heic|psd|mp4|mov|avi|mkv|webm|mp3|wav|ogg|flac|m4a|pdf|zip|7z|rar|tar|gz|tgz|bz2|xz|jar|war|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot)$/i;
+
+/** The first `max` source/doc files of the project (media and archives skipped) and how many media files were skipped. */
+function projectFileSummary(max = 60) {
+  const { files } = listProjectFiles(ROOT, Math.max(max * 20, 2000));
+  const keep = []; let hidden = 0;
+  for (const f of files) { if (MEDIA_FILE_RE.test(f)) hidden += 1; else if (keep.length < max) keep.push(f); }
+  return { files: keep, hidden };
+}
+
+/**
+ * One step for a small scoped change: brief + assign for ONE lead. The delegation is checked BEFORE the run exists (so a
+ * wrong lead or file never leaves a half-made run behind), then the normal brief and assign run unchanged: the same
+ * baseline, charter paths, scope revert and deterministic verify apply. Use the full flow for anything bigger.
+ */
+function quick() {
+  const goal = String(flag('--goal') || '').trim();
+  const rawFiles = flag('--files');
+  if (!goal || !rawFiles) die('Usage: node .harness/visible.mjs quick --goal "<small change>" --files "path/a,path/b" [--lead <id>] [--check "<cmd>"] [--editor <name>] [--bugfix]\nFor bigger work (several leads, a contract), use brief + assign.');
+  const files = [];
+  for (const part of rawFiles.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const norm = normalizeTarget(part);
+    if (!norm) die(`Invalid --files entry "${part}": must be a safe relative project path outside .git and .harness.`);
+    files.push(norm);
+  }
+  if (!files.length) die('--files gave no valid relative paths.');
+  if (files.length > 5) die(`quick is for small changes (at most 5 paths; you gave ${files.length}). Use brief + assign for this one.`);
+  const { orch, leads } = teamOrDie();
+  const delegable = orch.canDelegateTo?.length ? orch.canDelegateTo : leads.map((l) => l.id);
+  let leadId = flag('--lead');
+  if (!leadId) {
+    const owners = leads.filter((l) => delegable.includes(l.id) && files.every((f) => leadOwns(l, f, leads)));
+    if (owners.length !== 1) die(`${owners.length ? `More than one lead could own ${files.join(', ')} (${owners.map((l) => l.id).join(', ')})` : `No single lead owns all of ${files.join(', ')}`}. Name one with --lead <id>${owners.length ? '' : ', or split the change (each lead owns its own files: see node .harness/team.mjs show)'}.`);
+    leadId = owners[0].id;
+  }
+  const plan = { assignments: [{ lead: leadId, goal, files }] };
+  try { validateDelegation(plan, { leads, delegable: new Set(delegable), userAllowed: files }); } catch (e) { die(`quick refused, nothing was created: ${e.message}`); }
+  const self = fileURLToPath(import.meta.url);
+  const pass = (n) => (flag(n) !== undefined ? [n, flag(n)] : []);
+  const briefArgs = ['brief', '--goal', goal, '--files', files.join(','), '--compact', ...pass('--check'), ...pass('--editor'), ...(has('--bugfix') ? ['--bugfix'] : [])];
+  const b = spawnSync(process.execPath, [self, ...briefArgs], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  process.stdout.write(b.stdout || ''); process.stderr.write(b.stderr || '');
+  if (b.status !== 0) process.exit(b.status ?? 1);
+  const id = ((b.stdout || '').match(/^RUN_ID=(\S+)/m) || [])[1];
+  if (!id) die('quick: brief did not return a run id.');
+  const a = spawnSync(process.execPath, [self, 'assign', id, '--stdin', ...pass('--editor')], { cwd: ROOT, encoding: 'utf8', input: JSON.stringify(plan), maxBuffer: 32 * 1024 * 1024 });
+  process.stdout.write(`\n${a.stdout || ''}`); process.stderr.write(a.stderr || '');
+  if (a.status !== 0) die(`quick: the run ${id} was created but assign failed (above). Fix it and run: node .harness/visible.mjs assign ${id} --file .harness/visible/${id}/plan.json`, a.status ?? 1);
+  console.log(`QUICK RUN READY: ${id}. When ${leadId} has reported: node .harness/visible.mjs verify ${id} --reports '{"${leadId}":"<one-line report>"}'   (PowerShell: save it as .harness/visible/${id}/reports.json and use --reports-file .harness/visible/${id}/reports.json)`);
 }
 
 function assign() {
@@ -315,13 +426,16 @@ function assign() {
   const run = loadRun(id);
   if (!['BRIEFED', 'DELEGATED'].includes(run.status)) die(`Run ${id} is ${run.status}; it cannot be (re)assigned.`);
   const { roles, leads, skills } = teamOrDie();
-  let raw = positional[1];
-  if (flag('--file')) raw = fs.readFileSync(flag('--file'), 'utf8');
-  if (raw === '-' || raw === undefined) raw = fs.readFileSync(0, 'utf8');
-  run.assignAttempts += 1;
+  const { raw } = readInput({ inline: positional[1], fileFlags: ['--file'], stdin: has('--stdin'), what: 'delegation JSON', fallbackStdin: true });
   let plan;
+  try { plan = parseJsonText(raw, 'delegation', `node .harness/visible.mjs assign ${id}`, `.harness/visible/${id}/plan.json`); } catch (e) {
+    // A shell that stripped the quotes is a transport problem, not a planning mistake: it does not use up an attempt.
+    if (e.quoteStripped) die(`REJECTED (not counted as an attempt): ${e.message}\nNothing was started.`, 1);
+    plan = { __error: e };
+  }
+  run.assignAttempts += 1;
   try {
-    try { plan = JSON.parse(raw); } catch { throw new Error('The delegation is not valid JSON.'); }
+    if (plan.__error) throw plan.__error;
     validateDelegation(plan, { leads, delegable: new Set(run.delegable), userAllowed: run.userAllowed });
     if (run.autonomous) for (const a of plan.assignments) for (const f of a.files) {
       if (matchesAny(f, run.charter.forbiddenPaths)) throw new Error(`file "${f}" is forbidden by the charter.`);
@@ -409,10 +523,16 @@ function verify() {
   if (!['DELEGATED', 'FAILED', 'REVIEW_BLOCKED'].includes(run.status)) die(`Run ${run.id} is ${run.status}; it can only be verified after assign (DELEGATED), after a failed verify, or after the judge blocked it (REVIEW_BLOCKED).`);
   if (run.status === 'REVIEW_BLOCKED') { delete run.reviews; delete run.visual; fs.rmSync(path.join(runDir(run.id), 'judge.md'), { force: true }); } // the code changed: it needs a fresh judge verdict
   const prevTrace = run.lastVerify && !run.lastVerify.passed ? (run.lastVerify.trace || run.lastVerify.check || '') : '';
-  let reports = {}; try { reports = flag('--reports') ? JSON.parse(flag('--reports')) : {}; } catch { /* ignore a malformed summary */ }
+  const shots = screenshotArgs(run);
+  const reportsIn = readInput({ inline: flag('--reports'), fileFlags: ['--reports-file', '--file'], stdin: has('--stdin'), what: 'agent reports JSON' });
+  let reports = {}; let reportsWarning = '';
+  if (reportsIn.raw !== undefined) {
+    try { const r = parseJsonText(reportsIn.raw, 'agent reports (--reports)', `node .harness/visible.mjs verify ${run.id}`, `.harness/visible/${run.id}/reports.json`, '--reports-file'); reports = r && typeof r === 'object' && !Array.isArray(r) ? r : {}; if (!Object.keys(reports).length) reportsWarning = 'The agent reports must be a JSON object like {"lead-dev":"one-line report"}; they were ignored.'; } catch (e) { reportsWarning = `${e.message}\nThe agent reports were ignored; the check still runs.`; } // a malformed summary never blocks the real check
+  }
+  if (reportsWarning) console.error(`⚠ ${reportsWarning}`);
   run.cycles += 1;
   const scopeGlobs = run.userAllowed?.length ? run.userAllowed : (run.charter?.allowedPaths || []);
-  const snap = () => snapshot(scopeGlobs, run.baseline.files).map;
+  const snap = () => snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped)).map;
   const cur = snap();
   const d = diffSnapshots(run.baseline.files, cur);
   const violations = []; const violating = [];
@@ -616,7 +736,60 @@ function verify() {
     if (halted && autoRolledBack) { run.baseline.rollbackAvailable = false; run.baseline.autoRolledBack = true; saveRun(run); }
   }
   console.log(text);
+  if (reportsWarning) console.log(`\n⚠ ${reportsWarning.split('\n')[0]}`);
+  if (run.status === 'FAILED') printRetryPrompts(run, diagnosis, check);
+  if (shots) {
+    if (!passed) console.log('\nScreenshot not attached: the check did not pass. Fix it, verify again, then attach the screenshot.');
+    else if (!run.visualRequired) console.log('\nScreenshot not needed: no UI file changed (or the visual gate is off), so nothing was attached.');
+    else { const r = attachEvidence(run, shots.files, shots.note); if (r.ok) afterVisual(run, r.how); else console.log(`\nScreenshot evidence refused (the verify result above still stands; nothing visual recorded):\n  - ${r.reasons.join('\n  - ')}`); }
+  }
   process.exit(passed ? 0 : 1);
+}
+
+/** --screenshot/--note given to verify: checked BEFORE the check runs, so a typo never costs a whole verify. */
+function screenshotArgs(run) {
+  if (!given('--screenshot')) return null;
+  const files = String(flag('--screenshot') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const note = String(flag('--note') || '').replace(/\s+/g, ' ').trim();
+  if (!files.length || note.length < 10) die(`Give the evidence with verify: --screenshot <file.png>[,<file2.png>] --note "<what it shows: width, theme, state>" (at least 10 characters). Nothing was checked.`);
+  const missing = files.filter((f) => !fs.existsSync(path.resolve(f)));
+  if (missing.length) die(`Screenshot not found: ${missing.join(', ')}. Nothing was checked (run ${run.id} is unchanged).`);
+  return { files, note };
+}
+
+/**
+ * Self-healing after a failed check: one ready-made retry prompt per responsible lead (its original scope and skills,
+ * the diagnosis, the end of the check output, and the root-cause rule), printed and saved next to the run. The
+ * orchestrator no longer has to work out what to send whom; a repeat of the same error says to change approach.
+ */
+function printRetryPrompts(run, diagnosis, check) {
+  try {
+    const roles = loadRoles(); const skills = loadSkills();
+    const owners = new Set((diagnosis?.likelyOwners || []).filter((o) => run.assignments.some((a) => a.lead === o)));
+    const targets = owners.size ? run.assignments.filter((a) => owners.has(a.lead)) : run.assignments;
+    const maxCycles = config.maxCycles ?? 3;
+    const tail = String(check?.text || '').split('\n').slice(-15).join('\n');
+    const violations = run.lastVerify?.violations || [];
+    const out = [];
+    for (const a of targets) {
+      const lead = (run.leads || []).find((l) => l.id === a.lead) || { id: a.lead, role: '', skills: [] };
+      const retry = [
+        `RETRY ${run.cycles}/${maxCycles} for run ${run.id}: the controller's check FAILED after your last change. ${maxCycles - run.cycles <= 1 ? 'This is the LAST try: if the next verify fails, the controller restores the files and a human decides.' : ''}`.trim(),
+        diagnosis?.headline ? `\nFailure diagnosis:\n${formatDiagnosis(diagnosis)}` : '',
+        violations.length ? `\nScope violations (reverted by the controller; do not touch these again):\n${violations.map((x) => `- ${x}`).join('\n')}` : '',
+        tail && !/^not run/.test(tail) ? `\nEnd of the check output:\n${tail}` : '',
+        `\nBefore you edit: read the failing files, then write down Symptom, Root Cause and Blast Radius. Fix the root cause inside your files only. Never hardcode results, skip or weaken tests, disable validation or swallow errors.${diagnosis?.repeat ? ' The SAME error happened twice: your previous approach did not work, so do not repeat that edit; re-read the code and try a different fix, or report that you are stuck and why.' : ''}`,
+        'If the instructions look contradictory or the fix needs a file outside your list, STOP and say so in your report instead of guessing.',
+        '\n----- your original assignment follows -----\n'
+      ].filter(Boolean).join('\n');
+      const text = `${retry}\n${leadPrompt(run, lead, a, roles, skills)}\nYour report must include Symptom / Root Cause / Blast Radius.`;
+      fs.writeFileSync(path.join(runDir(run.id), `retry-${a.lead.replace(/[^\w.-]/g, '_')}.md`), `${text}\n`);
+      out.push({ lead: a.lead, text });
+    }
+    if (!out.length) return;
+    console.log(`\nSELF-HEALING: send ${out.length === 1 ? 'this retry prompt to its lead' : `these ${out.length} retry prompts to their leads (in ONE message)`}, then run: node .harness/visible.mjs verify ${run.id}`);
+    for (const o of out) console.log(`\n===== retry: ${o.lead}   (subagent_type: "${o.lead}"; saved as .harness/visible/${run.id}/retry-${o.lead}.md) =====\n${o.text}`);
+  } catch { /* retry prompts are a help, never a reason for verify to crash */ }
 }
 
 /**
@@ -629,9 +802,9 @@ function judge() {
   const agent = flag('--agent') || 'reviewer';
   if (!JUDGE_AGENTS.includes(agent)) die(`--agent must be one of: ${JUDGE_AGENTS.join(', ')}`);
   let raw = flag('--verdict');
-  if (flag('--file')) { try { raw = fs.readFileSync(path.resolve(flag('--file')), 'utf8'); } catch (e) { die(`Cannot read --file: ${e.message}`); } }
-  if (raw === '-') raw = fs.readFileSync(0, 'utf8');
-  if (!raw) die(`Give the judge's verdict with --verdict '<json or full report>' or --file <path>.\n${JUDGE_FORMAT}`);
+  if (given('--file')) raw = readInput({ fileFlags: ['--file'], what: 'judge verdict' }).raw;
+  if (raw === '-' || has('--stdin')) raw = readInput({ inline: '-', what: 'judge verdict' }).raw;
+  if (!raw) die(`Give the judge's verdict with --verdict '<json or full report>', --file <path> or --stdin (pipe it).\n${JUDGE_FORMAT}`);
   const { verdict, errors } = parseJudgeVerdict(raw, { agent });
   if (!verdict) die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}`);
   const minScore = Number.isInteger(config.review?.minScore) ? config.review.minScore : JUDGE_DEFAULT_MIN_SCORE;
@@ -692,18 +865,14 @@ async function visual() {
   die('Usage: visible.mjs visual attach <run> --screenshot <png>[,<png>] --note "<what it shows>"  |  visual confirm <run> --by "<name>"  |  visual reject <run> --reason "<what is wrong>"');
 }
 
-/** Evidence path: attach screenshots of the changed UI (taken with the Playwright MCP, or by a person). */
-function visualAttach() {
-  const run = loadVisualRun();
-  const files = String(flag('--screenshot') || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const note = String(flag('--note') || '').replace(/\s+/g, ' ').trim();
-  if (!files.length || note.length < 10) die(`Give the evidence: --screenshot <file.png>[,<file2.png>] (PNG, JPEG or WebP taken AFTER the change) and --note "<what it shows: width, theme, state>" (at least 10 characters).\nOr, when a human has looked at it and said yes: node .harness/visible.mjs visual confirm ${run.id} --by "<name>".`);
+/** Check screenshots and copy them into the run as visual evidence. Returns { ok, how } or { ok: false, reasons }. */
+function attachEvidence(run, files, note) {
   // evidence must be newer than the run and than the last change to any changed UI file: a screenshot of the old look proves nothing
   const newestUi = Math.max(0, ...(run.uiFiles || []).map((f) => { try { return fs.statSync(path.join(ROOT, f)).mtimeMs; } catch { return 0; } }));
   const since = Math.max(Date.parse(run.createdAt) || 0, newestUi);
   const checked = files.map((f) => ({ f, r: checkVisualEvidence(path.resolve(f), { since }) }));
   const bad = checked.filter((c) => !c.r.ok);
-  if (bad.length) die(`Screenshot evidence refused (nothing recorded):\n  - ${bad.map((c) => c.r.reason).join('\n  - ')}`);
+  if (bad.length) return { ok: false, reasons: bad.map((c) => c.r.reason) };
   const dir = path.join(runDir(run.id), 'visual'); fs.mkdirSync(dir, { recursive: true });
   const kept = checked.map((c, i) => {
     const to = path.join(dir, `${i + 1}-${path.basename(c.f).replace(/[^\w.-]/g, '_')}`);
@@ -711,7 +880,18 @@ function visualAttach() {
     return { file: path.relative(ROOT, to).split(path.sep).join('/'), type: c.r.type, bytes: c.r.bytes, sha256: c.r.sha256, ...(c.r.width ? { width: c.r.width, height: c.r.height } : {}) };
   });
   run.visual = { ok: true, how: 'screenshot', at: new Date().toISOString(), note: note.slice(0, 300), screenshots: kept };
-  afterVisual(run, `VISUAL EVIDENCE attached to run ${run.id}: ${kept.length} screenshot(s) — "${note.slice(0, 120)}"\n${kept.map((k) => `  ${k.file} (${k.type}${k.width ? `, ${k.width}x${k.height}` : ''}, ${k.bytes} bytes)`).join('\n')}`);
+  return { ok: true, how: `VISUAL EVIDENCE attached to run ${run.id}: ${kept.length} screenshot(s) — "${note.slice(0, 120)}"\n${kept.map((k) => `  ${k.file} (${k.type}${k.width ? `, ${k.width}x${k.height}` : ''}, ${k.bytes} bytes)`).join('\n')}` };
+}
+
+/** Evidence path: attach screenshots of the changed UI (taken with the Playwright MCP, or by a person). */
+function visualAttach() {
+  const run = loadVisualRun();
+  const files = String(flag('--screenshot') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const note = String(flag('--note') || '').replace(/\s+/g, ' ').trim();
+  if (!files.length || note.length < 10) die(`Give the evidence: --screenshot <file.png>[,<file2.png>] (PNG, JPEG or WebP taken AFTER the change) and --note "<what it shows: width, theme, state>" (at least 10 characters).\nOr, when a human has looked at it and said yes: node .harness/visible.mjs visual confirm ${run.id} --by "<name>".`);
+  const r = attachEvidence(run, files, note);
+  if (!r.ok) die(`Screenshot evidence refused (nothing recorded):\n  - ${r.reasons.join('\n  - ')}`);
+  afterVisual(run, r.how);
 }
 
 /** Visual gate, human path: requires Claude Code ask protection or an interactive human terminal (never silent orchestrator self-approval). */
@@ -751,7 +931,7 @@ function rollback() {
   if (run.status === 'PASSED') die(`Run ${run.id} PASSED, so its baseline copy was removed and newer work may be on top of it. Rolling back now could delete files. Undo it with git instead: git status / git log / git checkout -- <file>.`);
   if (!run.baseline?.rollbackAvailable || !run.baseline.dir || !fs.existsSync(path.join(ROOT, run.baseline.dir))) die(`Run ${run.id} has no baseline copy (${run.baseline?.rollbackAvailable ? 'it was removed' : 'the project was too large to copy'}). Nothing was changed. Use git to undo: git status / git checkout -- <file>.`);
   const scopeGlobs = run.userAllowed?.length ? run.userAllowed : (run.charter?.allowedPaths || []);
-  const d = diffSnapshots(run.baseline.files, snapshot(scopeGlobs, run.baseline.files).map);
+  const d = diffSnapshots(run.baseline.files, snapshot(scopeGlobs, run.baseline.files, Boolean(run.baseline.scoped)).map);
   const r = restoreFiles(run, d.all);
   if (r.failed.length || !run.baseline.rollbackAvailable) die(`Could not restore everything (${run.baseline.rollbackAvailable ? `${r.failed.length} file(s) failed` : 'no baseline copy was kept: the project was too large'}). Use git to undo: git status / git checkout -- <file>.`);
   run.status = 'ROLLED_BACK'; run.rolledBackAt = new Date().toISOString(); saveRun(run);
@@ -859,6 +1039,7 @@ function status() {
 
 switch (cmd) {
   case 'brief': brief(); break;
+  case 'quick': quick(); break;
   case 'assign': assign(); break;
   case 'verify': verify(); break;
   case 'judge': judge(); break;
@@ -868,5 +1049,5 @@ switch (cmd) {
   case 'propose': propose(); break;
   case 'report': { const f = path.join(runDir(positional[0] || ''), 'report.md'); if (!fs.existsSync(f)) die(`No report for run ${positional[0] || '(none)'} yet (verify it first).`); console.log(fs.readFileSync(f, 'utf8')); const j = path.join(runDir(positional[0]), 'judge.md'); if (fs.existsSync(j)) console.log(fs.readFileSync(j, 'utf8')); break; }
   case 'status': status(); break;
-  default: die(`Unknown command "${cmd}". Use: brief | assign | verify | judge | visual | handoff | rollback | propose | status | report`);
+  default: die(`Unknown command "${cmd}". Use: brief | quick | assign | verify | judge | visual | handoff | rollback | propose | status | report`);
 }

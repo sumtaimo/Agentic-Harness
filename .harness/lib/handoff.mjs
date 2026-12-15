@@ -140,13 +140,34 @@ export function dirtyGitFiles() {
   return out;
 }
 
-export function captureSnapshot(scope = [], baseFiles = null, { maxFiles = MAX_VISIBLE_FILES } = {}) {
+/**
+ * Git can stand in for a full-tree hash when ROOT is the top of a git work tree that has a HEAD commit: every file
+ * outside the scope that an agent touches then shows up in `git status`, and `git checkout HEAD -- <file>` restores it.
+ * In a subfolder of a repository `git status` paths are relative to the repository top, so the shortcut is not used there.
+ */
+export function gitScopedSnapshotUsable(root = ROOT) {
+  try {
+    const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    if (top.status !== 0 || !top.stdout.trim()) return false;
+    const same = (a, b) => { const n = (p) => fs.realpathSync(p).replace(/\\/g, '/').replace(/\/+$/, ''); const x = n(a); const y = n(b); return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y; };
+    if (!same(top.stdout.trim(), root)) return false;
+    return spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, stdio: 'ignore', timeout: 5000 }).status === 0;
+  } catch { return false; }
+}
+
+/**
+ * Hash the files a run must watch. Full mode hashes every project file. Scoped mode (forced with `scoped: true`, or
+ * automatic when the project is bigger than maxFiles) hashes only the files inside the scope plus every file git sees
+ * as changed, so an out-of-scope edit is still caught and reverted, without reading thousands of untouched files.
+ */
+export function captureSnapshot(scope = [], baseFiles = null, { maxFiles = MAX_VISIBLE_FILES, scoped = false } = {}) {
   let { files: projectFiles, total } = listProjectFiles(ROOT, maxFiles);
   let scopedMode = false;
-  if (total > maxFiles && scope.length) {
-    const scoped = listProjectFiles(ROOT, total).files.filter((f) => insideTargets(f, scope) || matchesAny(f, scope));
+  if ((total > maxFiles || scoped) && scope.length) {
+    const everyFile = total > projectFiles.length ? listProjectFiles(ROOT, total).files : projectFiles;
+    const inScope = everyFile.filter((f) => insideTargets(f, scope) || matchesAny(f, scope));
     const dirty = dirtyGitFiles();
-    const merged = [...new Set([...scoped, ...(dirty.length <= maxFiles ? dirty : dirty.filter((f) => insideTargets(f, scope) || matchesAny(f, scope)))])];
+    const merged = [...new Set([...inScope, ...(dirty.length <= maxFiles ? dirty : dirty.filter((f) => insideTargets(f, scope) || matchesAny(f, scope)))])];
     if (merged.length <= maxFiles) { projectFiles = merged; total = merged.length; scopedMode = true; }
     if (baseFiles) {
       for (const f of dirty) {
@@ -219,7 +240,7 @@ export function inspectVisibleRun(run, config) {
   let diff = { added: [], modified: [], deleted: [], all: [] };
   let snapshotNote = null;
   try {
-    const cur = captureSnapshot(scopeGlobs, baseFiles).map;
+    const cur = captureSnapshot(scopeGlobs, baseFiles, { scoped: Boolean(run.baseline?.scoped) }).map;
     diff = diffSnapshots(baseFiles, cur);
   } catch (e) {
     snapshotNote = e.message;

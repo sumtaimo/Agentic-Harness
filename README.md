@@ -619,6 +619,9 @@ npm run test:live                        # REAL Claude agents end to end, 6 scen
 node .harness/visible.mjs status          # runs of the editor workflow
 node .harness/visible.mjs brief --bugfix --goal "…"   # start a bug-fix editor run (root-cause & anti-cheat audit)
 node .harness/visible.mjs handoff         # inspect an unfinished run and get a prompt/command to continue it
+node .harness/visible.mjs quick --goal "…" --files "docs/a.md"   # brief + assign in ONE step for a small 1-3 file change (one lead, same scope/verify rules)
+node .harness/visible.mjs assign <run> --file .harness/visible/<run>/plan.json   # JSON from a file (Windows PowerShell strips JSON quotes; --stdin works too)
+node .harness/visible.mjs verify <run> --reports-file <path> --screenshot shot.png --note "…"   # reports from a file + UI evidence in the same step
 node .harness/dispatch.mjs --resume-visible --wait   # finish an unfinished editor run headlessly (keeps partial edits)
 node .harness/dispatch.mjs --cwd <dir> --goal "…" --wait   # run workers & checks inside another folder/worktree
 node .harness/sessions.mjs board|new|checkpoint|handoff|merge|cleanup   # multi-session child task board + WIP handoff

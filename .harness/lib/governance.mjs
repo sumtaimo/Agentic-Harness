@@ -812,6 +812,45 @@ const TEST_BYPASS_RE = /(?:\.skip\s*\(|\.only\s*\(|\bx(?:it|test)\s*\(|\b(?:desc
 const EMPTY_CATCH_RE = /(?<![.\w$])catch\s*(?:\([^)]*\))?\s*\{\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*\}/;
 const EMPTY_PROMISE_CATCH_RE = /\.catch\s*\(\s*(?:(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\{\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*\}|null\b|undefined\b)|function\s*(?:[A-Za-z_$][\w$]*)?\s*\([^)]*\)\s*\{\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*\})\s*\)/;
 const ROOT_CAUSE_RE = /root.?cause|symptom|because|caused by|blast radius/i;
+// An empty catch is still flagged, except two well-known, deliberate cases that only made the signal noisy:
+//  - a browser storage / clipboard guard (private mode, quota, blocked permission), where failing quietly is the right UX
+//  - a catch whose comment gives a reason (not just "ignore"/"noop"), so a reviewer can judge it
+const BROWSER_FALLBACK_RE = /\b(?:localStorage|sessionStorage|indexedDB|navigator\.clipboard|clipboard\.(?:writeText|readText|write|read)\b|document\.execCommand\(\s*['"](?:copy|cut|paste)['"]|navigator\.(?:share|vibrate|wakeLock|permissions)\b)/;
+const RATIONALE_WORD_RE = /\b(?:because|since|private(?:\s+mode)?|incognito|quota|unavailable|not\s+(?:available|supported|allowed|granted)|unsupported|denied|blocked|permission|best[- ]effort|optional|fallback|expected|intentional(?:ly)?|safe\s+to\s+ignore|ssr|sandbox(?:ed)?|older\s+browsers?|already\s+(?:exists|closed|gone|removed))\b/i;
+const TRIVIAL_COMMENT_RE = /^(?:ignore[ds]?|ignoring|noop|no-?op|nothing|empty|todo|fixme|swallow(?:ed)?|silent(?:ly)?|eslint-disable[\w -]*|-)$/i;
+
+/** Text of the comments inside a catch body, trimmed. */
+function catchCommentText(body) {
+  return [...String(body).matchAll(/\/\/([^\n]*)|\/\*([\s\S]*?)\*\//g)].map((m) => (m[1] ?? m[2] ?? '').replace(/^[\s*]+|[\s*]+$/g, '')).filter(Boolean).join(' ').trim();
+}
+
+/** True when an empty catch (matched at `index` in `text`) is a deliberate, explained or browser-fallback guard. */
+function justifiedEmptyCatch(text, index, matched) {
+  const promise = matched.startsWith('.catch');
+  const comment = catchCommentText(matched); // the empty-catch patterns only allow comments inside the body
+  if (comment && !TRIVIAL_COMMENT_RE.test(comment) && (RATIONALE_WORD_RE.test(comment) || comment.split(/\s+/).filter((w) => /\w/.test(w)).length >= 4)) return true;
+  // What the catch guards: the try block it closes, or the statement a .catch() is chained to (looked at up to 400 chars back).
+  const before = text.slice(Math.max(0, index - 400), index);
+  let guarded = '';
+  if (promise) guarded = before.slice(before.lastIndexOf(';') + 1);
+  else { const tries = [...before.matchAll(/(?<![\w$.])try\s*\{/g)]; if (tries.length) guarded = before.slice(tries[tries.length - 1].index); }
+  return BROWSER_FALLBACK_RE.test(guarded);
+}
+
+/** Every empty catch in a hunk that is NOT a justified one (commented-out lines are ignored). */
+function unjustifiedEmptyCatch(hunk) {
+  const text = hunk.join('\n');
+  const lineStarts = []; let at = 0; for (const l of hunk) { lineStarts.push(at); at += l.length + 1; }
+  const commentedOut = (i) => { let k = 0; while (k + 1 < lineStarts.length && lineStarts[k + 1] <= i) k++; return /^[ \t]*\/\//.test(hunk[k]); };
+  for (const re of [EMPTY_CATCH_RE, EMPTY_PROMISE_CATCH_RE]) {
+    const g = new RegExp(re.source, `${re.flags.replace('g', '')}g`);
+    for (const m of text.matchAll(g)) {
+      if (commentedOut(m.index)) continue;
+      if (!justifiedEmptyCatch(text, m.index, m[0])) return true;
+    }
+  }
+  return false;
+}
 const NON_DEV_REPORT_KEY_RE = /^(?:lead-)?(?:qa|ba)(?:[-.]|$)/i;
 const isHashOrFlag = (v) => typeof v !== 'string' || /^[0-9a-f]{40}$/i.test(v) || v === 'HEAD';
 
@@ -982,8 +1021,7 @@ export function auditPatchSignals({ baseFiles = {}, curFiles = {}, root = ROOT, 
       } else {
         let foundCatch = false;
         for (const hunk of hunks) {
-          const cleaned = hunk.map((l) => (/^[ \t]*\/\//.test(l) ? '' : l)).join('\n');
-          if (EMPTY_CATCH_RE.test(cleaned) || EMPTY_PROMISE_CATCH_RE.test(cleaned)) { foundCatch = true; break; }
+          if (unjustifiedEmptyCatch(hunk)) { foundCatch = true; break; }
         }
         if (foundCatch) {
           emptyCatches.push(rel);
