@@ -516,9 +516,14 @@ export function applyEngineRouting(team, routing) {
 
 const TEST_FILE_RE = /(^|\/)(tests?|__tests__|e2e)(\/|$)|\.(test|spec)\.[a-z0-9*?]+$|(^|\/)(test_[^/]+\.py|[^/]+_test\.(py|go))$/i;
 /** True when `p` matches a test directory or test file convention (JS/TS/Python/Go). */
+// C# (case-sensitive, so Contest.cs or Protests.cs never match): InvoiceTests.cs, InvoiceTest.cs, MyApp.Tests/…, MyApp.UnitTests/…
+const CSHARP_TEST_RE = /(?:^|\/)[^/]*[A-Za-z0-9]Tests?\.cs$|(?:^|\/)[^/]+\.[A-Za-z]*Tests?\//;
+// Ruby: RSpec (*_spec.rb, anything .rb under spec/) and minitest (*_test.rb; test/ is already covered)
+const RUBY_TEST_RE = /(?:^|\/)[^/]+_(?:spec|test)\.rb$|(?:^|\/)spec\/.+\.rb$/i;
+
 export function isTestFilePath(p) {
   const n = String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
-  return TEST_FILE_RE.test(n);
+  return TEST_FILE_RE.test(n) || CSHARP_TEST_RE.test(n) || RUBY_TEST_RE.test(n);
 }
 
 /**

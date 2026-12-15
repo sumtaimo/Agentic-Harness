@@ -8057,6 +8057,15 @@ await test('bug hunt: the shell guard catches Windows PowerShell/cmd writes to p
   }
 });
 
+await test('bug hunt: C# and Ruby test files count as test files (QA-only, anti-cheat checked); look-alike names and spec documents do not', () => {
+  for (const f of ['src/Billing/InvoiceTests.cs', 'src/Billing/InvoiceTest.cs', 'MyApp.Tests/InvoiceServiceTests.cs', 'MyApp.UnitTests/Helpers.cs', 'tests/MyApp.IntegrationTests/Api.cs', 'spec/models/user_spec.rb', 'app/models/user_spec.rb', 'spec/support/helpers.rb', 'test/models/user_test.rb']) {
+    assert(gov.isTestFilePath(f), `should be a test file: ${f}`);
+  }
+  for (const f of ['src/Contest.cs', 'src/Latest.cs', 'src/Billing/Invoice.cs', 'docs/spec.md', 'docs/spec/checkout.md', 'app/models/inspector.rb', 'lib/spectrum.rb', 'src/Protests.cs']) {
+    assert(!gov.isTestFilePath(f), `should NOT be a test file: ${f}`);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
