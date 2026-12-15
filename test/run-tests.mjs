@@ -8043,6 +8043,20 @@ await test('bug hunt: an out-of-scope change that an agent COMMITS during a run 
   assert(/HEAD moved during this run/.test(v.stdout), 'the report must say a commit happened during the run: ' + v.stdout);
 });
 
+await test('bug hunt: the shell guard catches Windows PowerShell/cmd writes to protected files (.NET [IO.File], Clear-Content, Rename-Item, copy/move/del, switches before the path); harmless commands still pass', () => {
+  const d = sandbox();
+  const call = (command) => spawnSync(process.execPath, ['.harness/hook-guard.mjs'], { cwd: d, input: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command } }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: d } }).status;
+  for (const c of [
+    "[System.IO.File]::WriteAllText('.env', 'TOKEN=x')", '[IO.File]::AppendAllText(".env.local", "x")', "[IO.File]::Delete('.git/config')",
+    "[System.IO.File]::Copy('x.txt', '.env', $true)", 'Clear-Content .env', 'Rename-Item .env old.txt', 'Rename-Item -Path x.txt -NewName .env',
+    'copy x.txt .env', 'move x.txt .env', 'cmd /c del .env', 'cmd /c "copy /y x.txt .env"', 'Remove-Item -Recurse -Force .git', 'ri -r .git/hooks',
+    'Copy-Item -Force x.txt .env', 'New-Item -ItemType File -Force .env'
+  ]) assert(call(c) === 2, `PowerShell write to a protected file not blocked: ${c}`);
+  for (const c of ['Get-Content .env.example', '[IO.File]::ReadAllText("README.md")', 'copy README.md docs/readme-copy.md', 'Remove-Item dist/old.txt', 'npm test', 'Rename-Item src/a.js b.js']) {
+    assert(call(c) === 0, `harmless command wrongly blocked: ${c}`);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

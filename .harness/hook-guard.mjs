@@ -301,18 +301,39 @@ function extractShellWriteTargets(rawCmd, strippedCmd) {
   for (const m of rawNoHeredoc.matchAll(/\|\s*tee(?:\s+-[a-z]+)*\s+(['"]?)([^\s;&|'"]+)\1/gi)) add(m[2]);
 
   // 2. Shell file-mutating commands per segment
-  for (const seg of rawNoHeredoc.split(/[;&|\n]+/)) {
-    const s = seg.trim();
-    if (!s) continue;
-    // PowerShell Set-Content / Add-Content / Out-File / Remove-Item / New-Item / Move-Item / Copy-Item
-    const ps = s.match(/^(?:Set-Content|Add-Content|Out-File|Remove-Item|New-Item|sc|ac|ri|ni|del|erase)\b([\s\S]*)$/i);
+  const segments = [];
+  const pushSeg = (text, depth = 0) => {
+    for (const seg of String(text).split(/[;&|\n]+/)) {
+      const s = seg.trim();
+      if (!s) continue;
+      // code run by another shell (cmd /c "...", powershell -Command "...", bash -c '...') is checked like the outer command
+      const inner = depth < 3 && s.match(/^(?:cmd(?:\.exe)?\s+\/[ck]|(?:powershell|pwsh)(?:\.exe)?(?:\s+-(?!c(?:ommand)?\b)\w+)*\s+-c(?:ommand)?|(?:ba|z)?sh\s+-c)\s+([\s\S]+)$/i);
+      if (inner) { pushSeg(inner[1].trim().replace(/^(['"])([\s\S]*)\1$/, '$2'), depth + 1); continue; }
+      segments.push(s);
+    }
+  };
+  pushSeg(rawNoHeredoc);
+  // .NET file APIs from PowerShell: [System.IO.File]::WriteAllText('.env', …), [IO.File]::Delete(…), [IO.Directory]::Delete(…)
+  for (const m of rawNoHeredoc.matchAll(/\[(?:System\.)?IO\.(?:File|Directory)\]::(\w+)\s*\(([^)]*)\)/gi)) {
+    if (!/^(?:Write|Append|Delete|Move|Copy|Replace|Create|Open(?:Write)?|SetAttributes|Encrypt|Decrypt)/i.test(m[1])) continue;
+    for (const a of m[2].matchAll(/(['"])([^'"]+)\1/g)) add(a[2]);
+  }
+  // PowerShell cmdlets and their aliases, and cmd.exe built-ins, that write, move, rename or delete: every path argument
+  // counts, after the switches (-Force, -Recurse, /y) and the parameters that take a non-path value (-Value x, -ItemType File).
+  const PS_WRITE = /^(?:Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|New-Item|Rename-Item|Move-Item|Copy-Item|sc|ac|clc|ri|ni|ren|rni|rename|mi|cpi|move|copy|xcopy|del|erase|rd|rmdir)\b([\s\S]*)$/i;
+  const PS_VALUE_PARAM = /^-(?:Value|ItemType|Type|Encoding|Filter|Include|Exclude|Credential|Stream|Width|Delimiter|InputObject)$/i;
+  for (const s of segments) {
+    const ps = s.match(PS_WRITE);
     if (ps) {
-      const rest = ps[1];
-      const named = rest.match(/(?:-(?:Literal)?Path|-FilePath|-Destination)\s+(['"]?)([^\s'"]+)\1/i);
-      if (named) add(named[2]);
-      else {
-        const firstPos = rest.trim().match(/^(['"]?)([^\s'"-]+[^\s'"]*)\1/);
-        if (firstPos) add(firstPos[2]);
+      const toks = [...ps[1].matchAll(/(['"])([^'"]*)\1|(\S+)/g)].map((m) => ({ v: m[2] ?? m[3], quoted: m[2] !== undefined }));
+      for (let i = 0; i < toks.length; i++) {
+        const { v, quoted } = toks[i];
+        if (!quoted && /^-/.test(v)) {
+          if (/^-(?:Literal)?Path$|^-FilePath$|^-Destination$|^-NewName$|^-Name$/i.test(v)) { if (toks[i + 1]) add(toks[i + 1].v); i += 1; } else if (PS_VALUE_PARAM.test(v)) i += 1;
+          continue;
+        }
+        if (!quoted && /^\/[a-z?]$/i.test(v)) continue; // cmd switches: /y /q /s
+        add(v);
       }
     }
     // POSIX rm / unlink / truncate / touch
