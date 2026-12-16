@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T05:51:49.233Z","from":"cloud","to":"local","branch":"lab","head":"d444d0bd52ab277744ba476ad916c18a1bc3aad3","host":"vm"} -->
-Written 2026-12-16 05:51 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-16T06:01:18.475Z","from":"cloud","to":"local","branch":"lab","head":"77f57341db2c7552c9495f9ffeeeeaf52fbcf1ad","host":"vm"} -->
+Written 2026-12-16 06:01 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at d444d0bd5 (2 commit(s) NOT pushed to origin/lab)
+- Branch: lab at 77f57341d (1 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
-- Plan: 3/4 step(s) done; next P4 "Owner: decide the version (1.0.53) and CHANGELOG entry, try plan.mjs in a real project, then release"
+- Plan: 3/4 step(s) done; next P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: try node .harness/plan.mjs in a real project (add a few steps, send a correction while the AI works, then handoff/pickup between cloud and local), then decide the version (1.0.53) and the CHANGELOG entry before release
+Owner: try node .harness/plan.mjs in a real project, then release 1.0.53 (git push origin lab:release) when happy
 
 ## Notes from the last agent
 
-This round on lab: plan.mjs + lib/plan.mjs, UserPromptSubmit hook (plan.mjs hook) merged by install.mjs, session start/status lines, package.json files whitelist proved by the packed-install audit check, dead code removed, docs/notes replaced by these memory files. npm test 262 + 20 pass, npm run audit 27/27. No version bump and no CHANGELOG entry yet: owner's decision. Ideas left in ROADMAP.md.
+1.0.53 version and CHANGELOG entry are on lab (owner approved them 2026-12-16). npm test 262 + 20 pass, npm run audit 27/27. release is untouched; ideas left in ROADMAP.md.
 
 ## Who does what
 
