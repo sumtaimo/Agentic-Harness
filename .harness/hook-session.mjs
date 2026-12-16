@@ -43,6 +43,8 @@ try {
   const noFetch = process.argv.includes('--no-fetch') || process.env.HARNESS_NO_FETCH === '1';
   const { readCharter, readBacklog, backlogCounts, nextReady } = await import('./lib/governance.mjs');
   const { listVisibleRuns } = await import('./lib/handoff.mjs');
+  // The Markdown workflow (PLAN.md / ROADMAP.md / HANDOFF.md): the current step and a handoff nobody picked up yet.
+  const planLines = await (async () => { try { return (await import('./lib/plan.mjs')).planStatusLines(); } catch { return []; } })();
 
   let pid = 0;
   try {
@@ -85,6 +87,7 @@ try {
     const briefLines = [
       `[Agentic Harness] Controller: ${pid ? `running (PID ${pid}, ${st.phase || '?'})` : 'NOT running'} | Backlog: READY ${c.READY}, IN_PROGRESS ${c.IN_PROGRESS}, BLOCKED ${c.BLOCKED}, DONE ${c.DONE} | Autopilot: ${charter.autonomous ? 'ON' : 'off'}`
     ];
+    for (const l of planLines) briefLines.push(`> ${l}`);
 
     if (newestOpen) {
       const r = newestOpen;
@@ -213,6 +216,7 @@ try {
     `- Memory: ${taughtCount} taught rule(s) (already loaded via CLAUDE.md), ${autoLessonsCount} auto-lesson(s) (task-ranked via memory.mjs context)`
   ];
   for (const l of updateLines) lines.push(`- ${l}`);
+  for (const l of planLines) lines.push(`- ${l}${l.startsWith('Plan') ? '. Work the plan in order; a message that changes the current step is captured with plan.mjs note --fix, a new idea with plan.mjs note --idea (AGENTS.md, "The Markdown workflow")' : ''}`);
   if (configError) lines.push(`- WARNING: .harness/config.json is invalid (${configError}); fix its JSON syntax before running tasks.`);
   // The person at this machine (me.md, git-ignored). Onboarding happens in chat, never as a prompt here.
   if (person.kind === 'me') {

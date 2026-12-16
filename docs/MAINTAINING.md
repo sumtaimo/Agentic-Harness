@@ -91,6 +91,12 @@ Never copy lists, roles, counts, or versions into documentation by memory. Alway
 
 ## Common maintenance jobs
 
+- **Picking the work up in another session (cloud or local).** The template's own plan, ideas and handoff are in
+  `.harness/memory/PLAN.md`, `ROADMAP.md` and `HANDOFF.md` (`node .harness/plan.mjs`; they are never shipped to projects).
+  Start with `git pull` and `node .harness/plan.mjs pickup`; before you stop, `node .harness/plan.mjs handoff --next "…"`.
+- **What a user downloads.** `npx` installs from the packed template, so `"files"` in `package.json` decides what travels
+  (tests and the website do not). A new file that `install.mjs` reads must be listed there; `npm run audit` installs from
+  the packed template and fails when something is missing.
 - **A model was renamed or a new one shipped.** Run `agy models` or `codex debug models`; update
   `profiles.<engine>.models` and any `quotaFallback.*.models` in `config.json`; `doctor` must then list no unknown
   IDs. Claude Code uses aliases, so it needs no change.

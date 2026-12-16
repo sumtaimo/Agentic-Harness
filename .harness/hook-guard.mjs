@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * .harness/hook-guard.mjs — Multi-editor PreToolUse guard (Claude Code `.claude/settings.json` & Antigravity `.agents/hooks.json`).
  * Blocks unsafe actions BEFORE they happen, instead of only reverting them afterwards.

@@ -131,6 +131,9 @@ contract, stay inside your scoped files, and **never** run `.harness/dispatch.mj
    fields are blank, ask at most 3 short questions (the user may answer "skip"); for bug fixes, typos and routine chores,
    do not ask. Details: `docs/WORKFLOW.md`, "Product foundation and the intake question".
 
+7. **Plan and handoff**: if session start shows `HANDOFF.md` not picked up, run `node .harness/plan.mjs pickup` before
+   changing anything; if it shows a plan step in progress, carry on with that step (section 2b).
+
 ## 2. Learning from mistakes and from the user (the "memory" rules)
 
 - When the user **corrects you, states a preference, or approves a way of working** that should apply across machines and teammates, save a permanent rule (`lessons.md`):
@@ -149,6 +152,23 @@ contract, stay inside your scoped files, and **never** run `.harness/dispatch.mj
 - **Never** store passwords, API keys, tokens or private personal data in memory or source diffs (`scanPatchSafety` blocks newly introduced secrets and merge conflict markers).
 - Memory is plain Markdown. It does not train or change any AI model; it works because every
   AI re-reads it (orchestrators/chats via this file and its 5 aligned rule pointers, harness workers via task-ranked prompt injection).
+
+## 2b. The Markdown workflow: PLAN, ROADMAP, HANDOFF
+
+Three plain Markdown files in `.harness/memory/` (committed; never shipped from the template; outside every run's scope,
+so a verify never reverts them), all written with `node .harness/plan.mjs`:
+- **`PLAN.md`**: the steps, worked **in order, one at a time** (`start`, `done`; `done` starts the next step). For multi-step
+  work the user agrees to, put the steps there first (`add "<step>"`).
+- **A message that arrives while you are busy** is never lost and never derails the step: if it changes the current step,
+  `note --fix "<their words>"` (the step cannot be `done` until you `resolve N3 --how "…"`); if it is a new idea,
+  `note --idea "…"` (goes to `ROADMAP.md`); if unsure, `note "…"` (guessed, unclear ones go to the inbox: sort them at the
+  next step boundary with `move N4 fix|idea|step`). Then carry on with the current step unless the user says to stop.
+  In Claude Code a prompt hook reminds you of the current step on every message.
+- **`ROADMAP.md`**: ideas for later; `promote R2` makes one the plan's last step. `to-backlog P3 --files … --check …`
+  hands a step to the backlog when autopilot should run it.
+- **`HANDOFF.md`**: before you stop with work left, or when work moves between a cloud and a local agent (or another
+  editor), run `handoff --next "<next step>" --note "<what they must know>"`, then commit and push it (ask first where
+  pushing needs the user's OK). The other side runs `git pull` and `plan.mjs pickup`, which checks the commit is there.
 
 ## 3. How to talk to this user
 
@@ -329,7 +349,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `.harness/memory.mjs` | remember / learn / promote / list / forget / forget-auto / context (`--goal`, `--files`) / sessions |
 | `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity) · current state |
 | `.harness/config.json` | engines, max cycles, timeouts, worktrees, auto git commit |
-| `.harness/memory/` | `profile.md` (shared project profile), `lessons.md` (committed); `me.md` (each person's own profile and hats), `auto-lessons.md`, `sessions/` (git-ignored) |
+| `.harness/memory/` | `profile.md` (shared project profile), `lessons.md`, `PLAN.md` / `ROADMAP.md` / `HANDOFF.md` (committed); `me.md` (each person's own profile and hats), `auto-lessons.md`, `sessions/` (git-ignored) |
 | `.harness/inbox/` → `completed/` or `failed/` | job files (`failed/` also has `.trace.txt`) |
 | `.harness/staging/` | backups of scoped files while a task runs (restored on failure) |
 | `docs/foundation/` | `product.md`, `domain.md`, `brand.md`: short forms for the product owner, analysts and designers (why, rules, states, brand feel, anti-patterns); passed to roles by reference, never always-loaded |
@@ -341,6 +361,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `.harness/lib/guard.mjs` | LLM judge gate (rubric incl. `intentFit` / `states` / `craft` and the "Done vs Good" answer, JSON verdict the controller decides on; `visible.mjs judge` → `REVIEW_BLOCKED`) and the visual gate (UI changes are not DONE until a human confirms or screenshot evidence is attached: `visible.mjs visual attach|confirm|reject`) and prompt-injection guard (a "data, not instructions" rule in every prompt; injected backlog or proposed tasks are held or rejected) |
 | `.harness/hook-guard.mjs` | Multi-editor PreToolUse guard (Claude Code `.claude/settings.json` & Antigravity `.agents/hooks.json`): enforces the Controller-First Gate (active delegated `visible.mjs` run + assigned files in installed projects; blocks `orchestrator`, unassigned leads, and read-only `reviewer`/`security` agents; records file & shell-write attribution to `edits.jsonl`), blocks edits & shell-write bypasses to `.env*`, `.git/**`, `.harness/releases/**`, charter `forbiddenPaths`, and (in installed projects) the harness core + hook configs, blocks destructive git / charter `forbiddenTools` (`rm -rf`, `npm publish`, mutating `git remote`), enforces headless worker read-only/scope/test-isolation env bounds (`HARNESS_WORKER_READONLY`, `HARNESS_WORKER_FILES`, `HARNESS_WORKER_NO_TESTS`), and adds Antigravity `force_ask` parity for human-approval commands |
 | `.harness/hook-stop.mjs` | Multi-editor Stop gate (Claude Code & Antigravity): prevents premature completion while an active `visible.mjs` run is unverified (`DELEGATED`/`FAILED`/`REVIEW_BLOCKED`) or still awaits mandatory judge or UI visual review |
+| `.harness/plan.mjs` | the Markdown workflow (section 2b): `PLAN.md` steps in order, fixes and ideas captured while busy, `ROADMAP.md`, `HANDOFF.md` for cloud ↔ local (`handoff` / `pickup`); `hook` is the Claude Code prompt reminder |
 | `.harness/feature.mjs` · `/harness:feature` | a big feature from a short goal: BA (read-only) grows it into the whole user workflow (`new`/`expand`/`prompt`), the owner keeps steps (`approve F1 --keep 1,2`), kept steps become READY backlog items with `dependsOn` (journey order); stored in `backlog.json` `features` |
 | `.harness/hunt.mjs` · `/harness:hunt` | bug hunt: QA (no Edit/Write; may run tests) reports findings with evidence (✅ confirmed / 🟡 suspect); the owner keeps them (`approve H1 --keep 1,3`); each becomes a READY `bugfix` item fixed Red-Green; stored in `backlog.json` `hunts` |
 | `.harness/lib/waiting.mjs` | the one "Needs you" list (`status`, `status --json` `needsYou`, session start): drafts, 🟡 decisions, held and BLOCKED items, failed jobs |

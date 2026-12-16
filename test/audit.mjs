@@ -47,6 +47,30 @@ check('Antigravity runtime hooks (.agents/hooks.json) are installed with Session
 const tplDeny = JSON.parse(read('.claude/settings.json')).permissions.deny || [];
 check('the template itself stays editable for maintainers', !tplDeny.includes('Edit(.harness/*.mjs)'));
 
+// 1b. What `npx github:…#release` really downloads: package.json "files" keeps the tests and the website out of the
+// download, so prove that the packed template still installs exactly the same harness as this folder.
+console.log('\nInstall from the packed template (what npx downloads)');
+{
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-pack-'));
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const pack = spawnSync(npm, ['pack', '--json', '--pack-destination', out], { cwd: REPO, encoding: 'utf8', timeout: 120000, shell: process.platform === 'win32' });
+  const info = (() => { try { return JSON.parse(pack.stdout)[0]; } catch { return null; } })();
+  if (!info) check('npm pack works', false, (pack.stderr || pack.stdout || '').slice(-400));
+  else {
+    const packed = info.files.map((f) => f.path);
+    check(`the package leaves tests, the website and maintainer notes out (${packed.length} files, ${Math.round(info.size / 1024)} KB packed)`, !packed.some((f) => /^(test|website|docs\/(?!foundation\/))/.test(f)), packed.filter((f) => /^(test|website|docs\/)/.test(f)).slice(0, 10).join(', '));
+    spawnSync('tar', ['-xzf', path.join(out, info.filename), '-C', out]);
+    const proj2 = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-audit-pack-'));
+    spawnSync('git', ['init', '-q'], { cwd: proj2 }); spawnSync('git', ['-c', 'user.name=audit', '-c', 'user.email=audit@local', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: proj2 });
+    const inst2 = run([path.join(out, 'package', 'install.mjs'), proj2], proj2, { HARNESS_ENGINES: '' });
+    const man2 = (() => { try { return JSON.parse(fs.readFileSync(path.join(proj2, '.harness', 'MANIFEST.json'), 'utf8')); } catch { return null; } })();
+    const sameCore = !!man2 && !!manifest && JSON.stringify(Object.keys(man2.files).sort()) === JSON.stringify(Object.keys(manifest.files).sort());
+    const want = ['AGENTS.md', 'CLAUDE.md', '.claude/settings.json', '.agents/hooks.json', '.vscode/tasks.json', 'docs/foundation/product.md', '.gitignore'];
+    const missing = want.filter((f) => !fs.existsSync(path.join(proj2, f)));
+    check('installing from the packed template gives the same core and every rule file', inst2.status === 0 && sameCore && !missing.length, inst2.status !== 0 ? (inst2.stderr || inst2.stdout).slice(-400) : `same core: ${sameCore}; missing: ${missing.join(', ')}`);
+  }
+}
+
 // 2. Every command a user can run
 console.log('\nEvery command answers --help (and never starts work)');
 const cmds = fs.readdirSync(path.join(proj, '.harness')).filter((f) => f.endsWith('.mjs') && f !== 'sdk.mjs');

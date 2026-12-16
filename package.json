@@ -9,6 +9,28 @@
   "bin": {
     "agentic-harness": "./install.mjs"
   },
+  "files": [
+    "install.mjs",
+    ".harness/",
+    "!.harness/skills/template-leak-check/",
+    "!.harness/skills/engine-profile-checks/",
+    "!.harness/memory/PLAN.md",
+    "!.harness/memory/ROADMAP.md",
+    "!.harness/memory/HANDOFF.md",
+    ".claude/agents/",
+    ".claude/commands/",
+    ".claude/settings.json",
+    ".agents/hooks.json",
+    ".cursor/rules/harness.mdc",
+    ".github/copilot-instructions.md",
+    ".vscode/tasks.json",
+    ".windsurfrules",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    "CHANGELOG.md",
+    "docs/foundation/"
+  ],
   "scripts": {
     "start": "node .harness/start.mjs",
     "ui": "node .harness/ui.mjs",

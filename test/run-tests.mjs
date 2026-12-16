@@ -40,6 +40,7 @@ function sandbox({ worktrees = false } = {}) {
   fs.writeFileSync(path.join(dir, '.harness', 'memory', 'profile.md'), '# User profile\n\n- Name: (fill me)\n- Role / what I do: (fill me)\n'); // the owner's profile must not leak into tests
   fs.writeFileSync(path.join(dir, '.harness', 'memory', 'lessons.md'), '# Lessons the user taught\n'); // the owner's taught rules must not leak into tests
   fs.rmSync(path.join(dir, '.harness', 'memory', 'me.md'), { force: true }); // nor the developer's own personal profile
+  for (const f of ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md']) fs.rmSync(path.join(dir, '.harness', 'memory', f), { force: true }); // nor the template's own plan
   fs.writeFileSync(path.join(dir, '.harness', 'backlog.json'), JSON.stringify({ version: '2.0.0', project: '', maxAutoTasksPerRun: 3, tasks: [] }, null, 2));
   const cfg = JSON.parse(fs.readFileSync(path.join(dir, '.harness', 'config.json'), 'utf8'));
   cfg.profiles.mock = { verified: true, binary: process.execPath, args: [MOCK, 'ALLOWED={allowedTools}', 'DENIED={disallowedTools}'], promptVia: 'stdin', allowedTools: [] };
@@ -8066,6 +8067,99 @@ await test('bug hunt: C# and Ruby test files count as test files (QA-only, anti-
   for (const f of ['src/Contest.cs', 'src/Latest.cs', 'src/Billing/Invoice.cs', 'docs/spec.md', 'docs/spec/checkout.md', 'app/models/inspector.rb', 'lib/spectrum.rb', 'src/Protests.cs']) {
     assert(!gov.isTestFilePath(f), `should NOT be a test file: ${f}`);
   }
+});
+
+await test('plan workflow: steps run in order one at a time; a fix captured mid-step blocks done until resolved; ideas go to ROADMAP.md; unclear notes wait in the inbox; hand edits survive', () => {
+  const d = sandbox();
+  const plan = (...a) => node(d, ['.harness/plan.mjs', ...a]);
+  const P = path.join(d, '.harness', 'memory', 'PLAN.md');
+  assert(/No plan yet/.test(plan().stdout), 'empty plan explains how to start');
+  for (const t of ['Login page', 'Password reset']) assert(plan('add', t).status === 0, 'add ' + t);
+  assert(plan('add', 'Tests', '--after', 'P1').status === 0, 'add --after');
+  let r = plan('start'); assert(/Started P1/.test(r.stdout), 'start picks the first open step: ' + r.stdout);
+  r = plan('start', 'P2'); assert(r.status === 1 && /P1 "Login page" is the step in progress/.test(r.stderr), 'only one step at a time: ' + r.stderr);
+  r = plan('note', '--fix', 'use the email, not the username'); assert(/Captured N1 as a fix on P1/.test(r.stdout), 'fix captured on the current step: ' + r.stdout);
+  r = plan('note', 'what if we add dark mode later'); assert(/R1 in ROADMAP\.md/.test(r.stdout), 'idea wording goes to the roadmap: ' + r.stdout);
+  r = plan('note', 'SSO too'); assert(/N2 in the plan's inbox/.test(r.stdout), 'unclear note waits in the inbox: ' + r.stdout);
+  r = plan('done'); assert(r.status === 1 && /open fix/.test(r.stderr) && /N1/.test(r.stderr), 'done is refused while a fix is open: ' + r.stderr);
+  assert(plan('resolve', 'N1').status === 1, 'resolve needs --how');
+  assert(plan('resolve', 'N1', '--how', 'switched the field').status === 0, 'resolve');
+  r = plan('done'); assert(/Done P1/.test(r.stdout) && /Started P3: Tests/.test(r.stdout) && /inbox has 1 note/.test(r.stdout), 'done starts the next step in order and mentions the inbox: ' + r.stdout);
+  assert(/Moved N2 → plan step P4/.test(plan('move', 'N2', 'step').stdout), 'inbox note becomes a step');
+  assert(/R1 is now plan step P5/.test(plan('promote', 'R1').stdout), 'idea promoted to the plan');
+  const roadmap = fs.readFileSync(path.join(d, '.harness', 'memory', 'ROADMAP.md'), 'utf8');
+  assert(/- \[x\] R1 .*dark mode.* → P5/.test(roadmap), 'promoted idea stays listed with its step: ' + roadmap);
+  // a person edits the file by hand: an id-less step and a free note under a step are kept
+  fs.writeFileSync(P, fs.readFileSync(P, 'utf8').replace('- [ ] P2 Password reset', '- [ ] P2 Password reset\n  keep this hand-written line\n- [ ] Write the docs'));
+  const j = JSON.parse(plan('show', '--json').stdout);
+  assert(j.current.id === 'P3' && j.total === 6 && j.done === 1, 'summary: ' + JSON.stringify(j));
+  plan('add', 'Release');
+  const text = fs.readFileSync(P, 'utf8');
+  assert(/- \[ \] P6 Write the docs/.test(text) && /keep this hand-written line/.test(text) && /- \[ \] P7 Release/.test(text), 'hand edits kept, new step gets the next free id: ' + text);
+  r = node(d, ['.harness/plan.mjs', 'note', 'x'], { HARNESS_WORKER: '1' }); assert(r.status === 2, 'harness workers may only read the plan');
+  assert(node(d, ['.harness/plan.mjs', 'show'], { HARNESS_WORKER: '1' }).status === 0, 'workers may read it');
+});
+
+await test('plan handoff: HANDOFF.md records branch, commit, unpushed and uncommitted work and the next step; pickup refuses to mark it read until its commit is here; session start, status and the prompt hook remind the AI', () => {
+  const d = sandbox();
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  g(d, 'init', '-q'); g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'base');
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-')); g(other, 'clone', '-q', d, '.');
+  const plan = (cwd, a, e = {}) => node(cwd, ['.harness/plan.mjs', ...a], e);
+  assert(plan(d, ['hook']).stdout.trim() === '', 'the prompt hook is silent without a plan');
+  plan(d, ['add', 'Build the API']); plan(d, ['start']); plan(d, ['note', '--fix', 'return 404, not 500']);
+  fs.writeFileSync(path.join(d, 'src.txt'), 'wip\n');
+  plan(d, ['handoff'], { HARNESS_SIDE: 'cloud' });
+  assert(!/HANDOFF/.test(plan(d, ['hook']).stdout), 'the machine that wrote a handoff is not reminded of it');
+  let r = plan(d, ['handoff', '--next', 'Add the 404 case', '--note', 'tests are slow on CI'], { HARNESS_SIDE: 'cloud', HARNESS_HOST: 'cloud-box' });
+  assert(r.status === 0 && /cloud → local/.test(r.stdout) && /uncommitted/.test(r.stdout), 'handoff written: ' + r.stdout);
+  const h = fs.readFileSync(path.join(d, '.harness', 'memory', 'HANDOFF.md'), 'utf8');
+  assert(/Add the 404 case/.test(h) && /tests are slow on CI/.test(h) && /src\.txt/.test(h) && /P1 "Build the API"/.test(h) && /N1 \(P1\) "return 404, not 500"/.test(h) && /Who does what/.test(h), 'handoff content: ' + h);
+  const hook = plan(d, ['hook']).stdout;
+  assert(/You are on P1 "Build the API"/.test(hook) && /note --fix/.test(hook) && /HANDOFF\.md from the cloud agent/.test(hook), 'prompt hook reminds of the step and the handoff: ' + hook);
+  const brief = node(d, ['.harness/hook-session.mjs', '--brief', '--no-fetch']).stdout;
+  assert(/Plan \(\.harness\/memory\/PLAN\.md\): now P1 "Build the API" \(1\/1\), 1 open fix/.test(brief) && /plan\.mjs pickup/.test(brief), 'session brief shows the plan and the waiting handoff: ' + brief);
+  const st = JSON.parse(node(d, ['.harness/status.mjs', '--json']).stdout);
+  assert(st.plan && st.plan.current.id === 'P1' && st.plan.handoff.from === 'cloud', 'status --json has the plan: ' + JSON.stringify(st.plan));
+  // the other folder copies the handoff by hand but does not have its commit yet: warned, not marked picked up
+  g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'wip');
+  plan(d, ['handoff', '--next', 'Add the 404 case'], { HARNESS_SIDE: 'cloud', HARNESS_HOST: 'cloud-box' });
+  g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'handoff');
+  fs.mkdirSync(path.join(other, '.harness', 'memory'), { recursive: true });
+  fs.copyFileSync(path.join(d, '.harness', 'memory', 'HANDOFF.md'), path.join(other, '.harness', 'memory', 'HANDOFF.md'));
+  r = plan(other, ['pickup'], { HARNESS_SIDE: 'local' });
+  assert(/does not have the handoff's commit/.test(r.stdout) && !/pickedUpAt/.test(fs.readFileSync(path.join(other, '.harness', 'memory', 'HANDOFF.md'), 'utf8')), 'pickup warns when the commit is missing: ' + r.stdout);
+  fs.rmSync(path.join(other, '.harness', 'memory', 'HANDOFF.md')); g(other, 'pull', '-q');
+  r = plan(other, ['pickup'], { HARNESS_SIDE: 'local' });
+  assert(!/^!/m.test(r.stdout) && /picked up by the local agent/.test(r.stdout) && /pickedUpAt/.test(fs.readFileSync(path.join(other, '.harness', 'memory', 'HANDOFF.md'), 'utf8')), 'pickup after pull marks it read: ' + r.stdout);
+  assert(!/HANDOFF/.test(plan(other, ['hook']).stdout), 'no more reminder once picked up');
+  fs.writeFileSync(path.join(d, '.harness', 'memory', 'PLAN.md'), '\u0000\u0001 broken ## Steps\n- [?] nonsense');
+  r = plan(d, ['hook']); assert(r.status === 0, 'the prompt hook never fails');
+});
+
+await test('plan files belong to their folder: install never copies the template\'s PLAN/ROADMAP/HANDOFF, keeps a project\'s own on upgrade, adds the prompt hook once, and --reset removes them', () => {
+  const tpl = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  for (const f of ['install.mjs', 'package.json', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.windsurfrules', 'CHANGELOG.md', '.gitignore']) fs.cpSync(path.join(REPO, f), path.join(tpl, f));
+  for (const f of ['.harness', '.claude', '.agents', '.cursor', '.github', '.vscode', 'docs/foundation']) fs.cpSync(path.join(REPO, f), path.join(tpl, f), { recursive: true });
+  for (const f of ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md']) fs.writeFileSync(path.join(tpl, '.harness', 'memory', f), `# OWNER ${f}\n`);
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }));
+  let r = node(tpl, ['install.mjs', proj]);
+  assert(r.status === 0, 'install: ' + r.stderr);
+  for (const f of ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md']) assert(!fs.existsSync(path.join(proj, '.harness', 'memory', f)), `template ${f} must not travel`);
+  let set = json(path.join(proj, '.claude', 'settings.json'));
+  assert(/echo mine/.test(JSON.stringify(set.hooks.UserPromptSubmit)) && /plan\.mjs hook/.test(JSON.stringify(set.hooks.UserPromptSubmit)) && /plan reminder/.test(r.stdout), 'prompt hook merged next to the project\'s own: ' + JSON.stringify(set.hooks.UserPromptSubmit));
+  fs.writeFileSync(path.join(proj, '.harness', 'memory', 'PLAN.md'), '# Plan\n\n## Steps\n\n- [>] P1 mine\n');
+  r = node(tpl, ['install.mjs', proj]);
+  set = json(path.join(proj, '.claude', 'settings.json'));
+  assert(JSON.stringify(set.hooks.UserPromptSubmit).split('plan.mjs hook').length === 2, 'hook added only once');
+  assert(/P1 mine/.test(fs.readFileSync(path.join(proj, '.harness', 'memory', 'PLAN.md'), 'utf8')), 'a project\'s own plan is kept on upgrade');
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  node(tpl, ['install.mjs', fresh]);
+  assert(/plan\.mjs hook/.test(JSON.stringify(json(path.join(fresh, '.claude', 'settings.json')).hooks.UserPromptSubmit)), 'a new project gets the prompt hook');
+  r = node(tpl, ['install.mjs', '--reset', tpl]);
+  assert(r.status === 0 && ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md'].every((f) => !fs.existsSync(path.join(tpl, '.harness', 'memory', f))), '--reset removes the owner\'s plan files: ' + r.stdout);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

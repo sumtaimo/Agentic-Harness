@@ -91,6 +91,12 @@ backlog និង memory របស់អ្នកត្រូវបានរក�
 
 ## ការងារថែទាំញឹកញាប់
 
+- **បន្តការងារក្នុង session ផ្សេង (cloud ឬ local)៖** ផែនការ គំនិត និង handoff របស់ template ផ្ទាល់ នៅក្នុង
+  `.harness/memory/PLAN.md`, `ROADMAP.md` និង `HANDOFF.md` (`node .harness/plan.mjs`; មិនចម្លងទៅ project ទេ)។
+  ចាប់ផ្ដើមដោយ `git pull` និង `node .harness/plan.mjs pickup`; មុនឈប់ `node .harness/plan.mjs handoff --next "…"`។
+- **អ្វីដែលអ្នកប្រើទាញយក៖** `npx` ដំឡើងពី template ដែល pack រួច ដូច្នេះ `"files"` ក្នុង `package.json` កំណត់អ្វីដែលទៅ
+  (test និង website មិនទៅទេ)។ File ថ្មីដែល `install.mjs` អាន ត្រូវតែដាក់ក្នុងបញ្ជីនោះ; `npm run audit` ដំឡើងពី template ដែល pack
+  ហើយធ្លាក់ ពេលខ្វះអ្វីមួយ។
 - **Model ត្រូវបានប្តូរឈ្មោះ ឬមាន model ថ្មី៖** រត់ `agy models` ឬ `codex debug models` ហើយកែ `profiles.<engine>.models`
   និង `quotaFallback.*.models` ក្នុង `config.json`។ បន្ទាប់មក `doctor` មិនត្រូវបង្ហាញ ID ដែលមិនស្គាល់ទៀតទេ។
   Claude Code ប្រើ alias ដូច្នេះមិនចាំបាច់កែទេ។

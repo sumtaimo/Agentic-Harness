@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+/**
+ * .harness/plan.mjs — the Markdown workflow for you and your editor AI (files in .harness/memory/, plain Markdown):
+ *   PLAN.md     the steps, worked in order, one at a time; fixes the user gave during a step sit under it
+ *   ROADMAP.md  ideas for later (not in the plan until promoted)
+ *   HANDOFF.md  where the work stands, for the next agent (cloud <-> local, or another editor)
+ *
+ *   node .harness/plan.mjs                         show the plan (current step, open fixes, inbox)   [--json]
+ *   node .harness/plan.mjs add "<step>" [--after P2]   add a step (at the end, or after P2)
+ *   node .harness/plan.mjs start [P3]              start the next open step (or P3); only one at a time
+ *   node .harness/plan.mjs done [P2] [--no-next]   finish the current step (refused while it has open fixes); starts the next
+ *   node .harness/plan.mjs drop P3 ["why"]         drop a step without doing it
+ *   node .harness/plan.mjs note "<what the user said>" [--fix | --idea]
+ *                                                  capture a message that came while you were busy:
+ *                                                  --fix  = changes the current step (it must be resolved before done)
+ *                                                  --idea = for later (ROADMAP.md); neither = guessed, unclear goes to the inbox
+ *   node .harness/plan.mjs resolve N3 --how "<what you changed>"   close a fix
+ *   node .harness/plan.mjs move N4 fix|idea|step   sort an inbox note
+ *   node .harness/plan.mjs roadmap                 show the ideas;  promote R2 = make idea R2 the plan's last step
+ *   node .harness/plan.mjs to-backlog P3 [--files a,b] [--check "npm test"] [--role DEV_ENGINEER]
+ *                                                  hand a step to the harness backlog (READY) so autopilot runs it
+ *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
+ *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
+ *   node .harness/plan.mjs hook                    (Claude Code UserPromptSubmit hook) reminds the AI of the current step
+ *
+ * Nothing here runs an AI, commits or pushes. Harness workers may only read (show, roadmap).
+ */
+import { helpIfAsked, plainUserFileErrors } from './lib/common.mjs';
+
+const argv = process.argv.slice(2);
+const cmd = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'show';
+
+if (cmd === 'hook') { // must be fast and must never block or fail a prompt
+  try {
+    if (process.env.HARNESS_WORKER !== '1') { const { promptHint } = await import('./lib/plan.mjs'); const h = promptHint(); if (h) console.log(h); }
+  } catch { /* a hook never fails the prompt */ }
+  process.exit(0);
+}
+
+helpIfAsked(import.meta.url);
+plainUserFileErrors();
+const P = await import('./lib/plan.mjs');
+
+const rest = argv.slice(cmd === argv[0] ? 1 : 0);
+const VALUE_FLAGS = ['--after', '--how', '--next', '--note', '--from', '--to', '--files', '--check', '--role'];
+const has = (f) => rest.includes(f);
+const val = (f) => { const i = rest.indexOf(f); return i > -1 && rest[i + 1] !== undefined && !rest[i + 1].startsWith('--') ? rest[i + 1] : undefined; };
+const positional = (() => { const out = []; for (let i = 0; i < rest.length; i++) { if (rest[i].startsWith('--')) { if (VALUE_FLAGS.includes(rest[i])) i++; continue; } out.push(rest[i]); } return out; })();
+const READ_ONLY = ['show', 'list', 'roadmap', 'ideas'];
+if (process.env.HARNESS_WORKER === '1' && !READ_ONLY.includes(cmd)) { console.error('Harness workers may only read the plan (show / roadmap).'); process.exit(2); }
+
+function show() {
+  const plan = P.loadPlan();
+  const s = P.planSummary(plan);
+  if (has('--json')) { console.log(JSON.stringify({ ...s, roadmap: P.readRoadmap().ideas.filter((x) => x.state === ' ').map((x) => ({ id: x.id, text: x.text })) }, null, 2)); return; }
+  if (!plan.exists) { console.log('No plan yet. Start one: node .harness/plan.mjs add "<first step>"   (file: .harness/memory/PLAN.md)'); return; }
+  const mark = { ' ': '○', '>': '▶', x: '✓', '-': '–' };
+  console.log(`Plan: ${s.done}/${s.total} done${s.current ? `, now ${s.current.id}` : ''}  (.harness/memory/PLAN.md)`);
+  for (const st of plan.steps) {
+    console.log(`  ${mark[st.state] || '?'} ${st.id} ${st.title}`);
+    for (const f of st.fixes) console.log(`      ${f.open ? '! open fix' : '  fixed'} ${f.id}: ${f.text}${f.how ? ` (done: ${f.how})` : ''}`);
+  }
+  if (plan.inbox.length) { console.log(`Inbox (${plan.inbox.length}, sort each: plan.mjs move <id> fix|idea|step):`); for (const x of plan.inbox) console.log(`  ? ${x.id}: ${x.text}`); }
+  const open = P.readRoadmap().ideas.filter((x) => x.state === ' ').length;
+  if (open) console.log(`Roadmap: ${open} idea(s) for later (node .harness/plan.mjs roadmap)`);
+  if (!s.current && s.next) console.log(`Next: node .harness/plan.mjs start   (${s.next.id} "${s.next.title}")`);
+}
+
+try {
+  switch (cmd) {
+    case 'show': case 'list': show(); break;
+    case 'add': { const st = P.addStep(positional.join(' '), { after: val('--after') }); console.log(`Added ${st.id}: ${st.title}`); break; }
+    case 'start': { const st = P.startStep(positional[0]); console.log(`Started ${st.id}: ${st.title}`); break; }
+    case 'done': {
+      const r = P.finishStep(positional[0], { next: !has('--no-next') });
+      console.log(`Done ${r.done.id}: ${r.done.title}`);
+      console.log(r.started ? `Started ${r.started.id}: ${r.started.title}` : 'No open step left in the plan.');
+      if (r.inbox) console.log(`The inbox has ${r.inbox} note(s): sort them before you go on (node .harness/plan.mjs show).`);
+      break;
+    }
+    case 'drop': { if (!positional[0]) throw Object.assign(new Error('Usage: node .harness/plan.mjs drop P3 ["why"]'), { code: 'HARNESS_PLAN' }); const st = P.dropStep(positional[0], positional.slice(1).join(' ')); console.log(`Dropped ${st.id}.`); break; }
+    case 'note': case 'capture': {
+      const kind = has('--fix') ? 'fix' : has('--idea') ? 'idea' : has('--inbox') ? 'inbox' : 'auto';
+      const r = P.captureNote(positional.join(' '), kind);
+      const guess = r.guessed ? ' (guessed from the wording; move it if wrong: plan.mjs move ' + r.id + ' fix|idea|step)' : '';
+      console.log(r.kind === 'fix' ? `Captured ${r.id} as a fix on ${r.step}: it must be resolved before ${r.step} is done${guess}.`
+        : r.kind === 'idea' ? `Captured ${r.id} in ROADMAP.md for later${r.guessed ? ' (guessed from the wording)' : ''}. The current step goes on.`
+          : `Captured ${r.id} in the plan's inbox: sort it at the next step boundary (plan.mjs move ${r.id} fix|idea|step).`);
+      break;
+    }
+    case 'resolve': { if (!positional[0]) throw Object.assign(new Error('Usage: node .harness/plan.mjs resolve N3 --how "<what you changed>"'), { code: 'HARNESS_PLAN' }); const r = P.resolveFix(positional[0], val('--how') || positional.slice(1).join(' ')); console.log(`Resolved ${r.fix.id} on ${r.step}.`); break; }
+    case 'move': { const r = P.moveNote(positional[0], String(positional[1] || '').toLowerCase()); console.log(`Moved ${r.id} → ${r.to === 'idea' ? `ROADMAP.md as ${r.where}` : r.to === 'fix' ? `a fix on ${r.where}` : `plan step ${r.where}`}.`); break; }
+    case 'roadmap': case 'ideas': {
+      const r = P.readRoadmap();
+      if (!r.ideas.length) { console.log('No ideas yet (node .harness/plan.mjs note --idea "<idea>").'); break; }
+      for (const x of r.ideas) console.log(`  ${x.state === 'x' ? '✓' : x.state === '-' ? '–' : '○'} ${x.id} ${x.text}${x.step ? ` → ${x.step}` : ''}`);
+      break;
+    }
+    case 'promote': { const r = P.promoteIdea(positional[0]); console.log(`${r.idea.id} is now plan step ${r.step.id}: ${r.step.title}`); break; }
+    case 'to-backlog': {
+      const plan = P.loadPlan();
+      const st = plan.steps.find((s) => s.id.toUpperCase() === String(positional[0] || '').toUpperCase());
+      if (!st) throw Object.assign(new Error('Usage: node .harness/plan.mjs to-backlog P3 [--files a,b] [--check "npm test"]'), { code: 'HARNESS_PLAN' });
+      const { readBacklog, writeBacklog } = await import('./lib/governance.mjs');
+      const b = readBacklog();
+      const item = { id: `B-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 5)}`, title: st.title, goal: [st.title, ...st.fixes.map((f) => `User correction: ${f.text}`)].join('\n'), priority: 5, status: 'READY', source: 'plan', planStep: st.id, createdAt: new Date().toISOString() };
+      const files = String(val('--files') || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (files.length) item.targetFiles = files;
+      if (val('--check')) item.verifyCmd = val('--check');
+      if (val('--role')) item.role = val('--role').toUpperCase();
+      b.tasks.push(item); writeBacklog(b);
+      console.log(`Added ${item.id} [READY] ${item.title} (from ${st.id}). Autopilot runs it: /harness:auto or node .harness/daemon.mjs --tick`);
+      break;
+    }
+    case 'handoff': {
+      const from = val('--from');
+      if (from && !['cloud', 'local'].includes(from)) throw Object.assign(new Error('--from is cloud or local'), { code: 'HARNESS_PLAN' });
+      const r = P.writeHandoff({ from: from || undefined, next: val('--next'), note: val('--note') });
+      console.log(`Wrote .harness/memory/HANDOFF.md (${r.meta.from} → ${r.meta.to}). Next step: ${r.next}`);
+      if (r.git?.dirty.length) console.log(`! ${r.git.dirty.length} uncommitted change(s): the other side will not see them until you commit and push.`);
+      console.log('Commit and push it so the other side gets it, e.g.: git add .harness/memory/ && git commit -m "Handoff" && git push');
+      break;
+    }
+    case 'pickup': {
+      const r = P.pickupHandoff();
+      for (const w of r.warnings) console.log(`! ${w}`);
+      console.log(r.text.replace(/<!-- harness-handoff .*? -->\n?/, '').trimEnd());
+      if (!r.warnings.length) console.log(`\n(picked up${r.meta.pickedUpBy ? ` by the ${r.meta.pickedUpBy} agent` : ''}; the next session will not be reminded)`);
+      break;
+    }
+    default: console.error(`Unknown command "${cmd}". See: node .harness/plan.mjs --help`); process.exit(1);
+  }
+} catch (e) {
+  if (e && e.code === 'HARNESS_PLAN') { console.error(e.message); process.exit(1); }
+  throw e;
+}

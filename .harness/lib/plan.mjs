@@ -1,0 +1,397 @@
+/**
+ * .harness/lib/plan.mjs — the Markdown workflow: PLAN.md (steps worked in order, one at a time), ROADMAP.md (ideas for
+ * later) and HANDOFF.md (where the work stands, for the next agent: cloud <-> local, one editor to another).
+ *
+ * The files live in .harness/memory/ (committed, kept on upgrade, never shipped from the template, and outside every
+ * run's file scope, so a verify never reverts a note captured mid-run). They are plain Markdown a person may edit by
+ * hand: the parser keeps every line it does not understand. Node standard library only.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { DIRS, ROOT } from './common.mjs';
+
+export const PLAN_FILES = {
+  plan: path.join(DIRS.memory, 'PLAN.md'),
+  roadmap: path.join(DIRS.memory, 'ROADMAP.md'),
+  handoff: path.join(DIRS.memory, 'HANDOFF.md')
+};
+
+const PLAN_HEAD = '# Plan\n\nWork the steps in order, one at a time. `[ ]` to do · `[>]` doing now · `[x]` done · `[-]` dropped.\nManaged with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 …` shape).\n';
+const ROADMAP_HEAD = '# Roadmap\n\nIdeas for later. They are not in the plan until someone moves one: `node .harness/plan.mjs promote R1`.\n';
+
+const STEP_RE = /^- \[( |>|x|X|-)\] (?:(P\d+) )?(.+)$/;
+const FIX_RE = /^\s+- \[( |x|X)\] fix (N\d+)(?: \(([^)]*)\))?: (.*?)(?: — done: (.*))?$/;
+const INBOX_RE = /^- (?:\[[ xX]\] )?(?:(N\d+)(?: \(([^)]*)\))?: )?(.+)$/;
+const IDEA_RE = /^- (?:\[( |x|X|-)\] )?(?:(R\d+) )?(?:\(([^)]*)\) )?(.+?)(?: → (P\d+))?$/;
+
+const clean = (s, max = 500) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+export const stamp = (d = new Date()) => {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const num = (id) => Number(String(id || '').slice(1)) || 0;
+const read = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n'); } catch { return null; } };
+const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); };
+
+/** Split Markdown into { head, sections: [{ title, lines }] } at "## " headings. */
+function sections(text) {
+  const out = { head: [], sections: [] };
+  let cur = null;
+  for (const line of text.split('\n')) {
+    const m = line.match(/^## (.+)$/);
+    if (m) { cur = { title: m[1].trim(), lines: [] }; out.sections.push(cur); continue; }
+    (cur ? cur.lines : out.head).push(line);
+  }
+  return out;
+}
+const trimBlank = (lines) => { const a = [...lines]; while (a.length && !a[0].trim()) a.shift(); while (a.length && !a[a.length - 1].trim()) a.pop(); return a; };
+
+// ───────────────────────────── PLAN.md ─────────────────────────────
+
+export function readPlan(file = PLAN_FILES.plan) {
+  const text = read(file);
+  const plan = { exists: text !== null, head: PLAN_HEAD, steps: [], stepsIntro: [], inbox: [], inboxIntro: [], other: [] };
+  if (text === null) return plan;
+  const s = sections(text);
+  if (trimBlank(s.head).length) plan.head = trimBlank(s.head).join('\n') + '\n';
+  for (const sec of s.sections) {
+    if (/^steps\b/i.test(sec.title)) {
+      for (const line of sec.lines) {
+        const st = line.match(STEP_RE);
+        const fx = line.match(FIX_RE);
+        const last = plan.steps[plan.steps.length - 1];
+        if (st && !/^\s/.test(line)) plan.steps.push({ id: st[2] || null, state: st[1] === 'X' ? 'x' : st[1], title: clean(st[3]), fixes: [], extra: [] });
+        else if (fx && last) last.fixes.push({ id: fx[2], open: fx[1] === ' ', at: fx[3] || '', text: clean(fx[4]), how: fx[5] ? clean(fx[5]) : '' });
+        else if (last) last.extra.push(line);
+        else plan.stepsIntro.push(line);
+      }
+    } else if (/^inbox\b/i.test(sec.title)) {
+      for (const line of sec.lines) {
+        const m = line.match(INBOX_RE);
+        if (m) plan.inbox.push({ id: m[1] || null, at: m[2] || '', text: clean(m[3]) });
+        else plan.inboxIntro.push(line);
+      }
+    } else plan.other.push(sec);
+  }
+  for (const st of plan.steps) st.extra = trimBlank(st.extra);
+  plan.stepsIntro = trimBlank(plan.stepsIntro);
+  plan.inboxIntro = trimBlank(plan.inboxIntro);
+  return plan;
+}
+
+/** Give every step and note an id (hand-added lines have none yet). */
+function assignIds(plan) {
+  let p = Math.max(0, ...plan.steps.map((s) => num(s.id)));
+  let n = Math.max(0, ...plan.inbox.map((x) => num(x.id)), ...plan.steps.flatMap((s) => s.fixes.map((f) => num(f.id))));
+  for (const s of plan.steps) if (!s.id) s.id = `P${++p}`;
+  for (const x of plan.inbox) if (!x.id) x.id = `N${++n}`;
+  plan.nextNote = () => `N${++n}`;
+  plan.nextStep = () => `P${++p}`;
+  return plan;
+}
+
+export function renderPlan(plan) {
+  const out = [plan.head.trimEnd(), '', '## Steps', ''];
+  if (plan.stepsIntro.length) out.push(...plan.stepsIntro, '');
+  if (!plan.steps.length) out.push('(no steps yet: node .harness/plan.mjs add "<first step>")');
+  for (const s of plan.steps) {
+    out.push(`- [${s.state}] ${s.id} ${s.title}`);
+    for (const f of s.fixes) out.push(`  - [${f.open ? ' ' : 'x'}] fix ${f.id}${f.at ? ` (${f.at})` : ''}: ${f.text}${!f.open && f.how ? ` — done: ${f.how}` : ''}`);
+    out.push(...s.extra);
+  }
+  out.push('', '## Inbox', '');
+  out.push(...(plan.inboxIntro.length ? plan.inboxIntro : ['Captured while busy, not sorted yet. Sort each one: `node .harness/plan.mjs move N1 fix|idea|step`.']), '');
+  for (const x of plan.inbox) out.push(`- ${x.id}${x.at ? ` (${x.at})` : ''}: ${x.text}`);
+  for (const sec of plan.other) out.push('', `## ${sec.title}`, ...trimBlank(sec.lines).length ? ['', ...trimBlank(sec.lines)] : []);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+export function savePlan(plan, file = PLAN_FILES.plan) { assignIds(plan); write(file, renderPlan(plan)); return plan; }
+export function loadPlan(file = PLAN_FILES.plan) { return assignIds(readPlan(file)); }
+
+export const currentStep = (plan) => plan.steps.find((s) => s.state === '>') || null;
+export const nextOpenStep = (plan) => plan.steps.find((s) => s.state === ' ') || null;
+const findStep = (plan, id) => plan.steps.find((s) => s.id.toUpperCase() === String(id || '').toUpperCase());
+
+export function planSummary(plan = loadPlan()) {
+  const cur = currentStep(plan);
+  const live = plan.steps.filter((s) => s.state !== '-');
+  return {
+    exists: plan.exists,
+    total: live.length,
+    done: live.filter((s) => s.state === 'x').length,
+    current: cur ? { id: cur.id, title: cur.title, position: live.indexOf(cur) + 1, openFixes: cur.fixes.filter((f) => f.open).map((f) => ({ id: f.id, text: f.text })) } : null,
+    next: nextOpenStep(plan) ? { id: nextOpenStep(plan).id, title: nextOpenStep(plan).title } : null,
+    inbox: plan.inbox.map((x) => ({ id: x.id, text: x.text })),
+    openFixes: plan.steps.flatMap((s) => s.fixes.filter((f) => f.open).map((f) => ({ id: f.id, step: s.id, text: f.text })))
+  };
+}
+
+const fail = (message) => { throw Object.assign(new Error(message), { code: 'HARNESS_PLAN' }); };
+
+export function addStep(title, { after = null } = {}) {
+  const t = clean(title, 300); if (!t) fail('Say what the step is: node .harness/plan.mjs add "<step>"');
+  const plan = loadPlan();
+  const step = { id: plan.nextStep(), state: ' ', title: t, fixes: [], extra: [] };
+  const at = after ? plan.steps.indexOf(findStep(plan, after)) : -1;
+  if (after && at < 0) fail(`No step ${after} in the plan.`);
+  if (at > -1) plan.steps.splice(at + 1, 0, step); else plan.steps.push(step);
+  savePlan(plan);
+  return step;
+}
+
+export function startStep(id = null) {
+  const plan = loadPlan();
+  const cur = currentStep(plan);
+  const s = id ? findStep(plan, id) : (cur || nextOpenStep(plan));
+  if (!s) fail(id ? `No step ${id} in the plan.` : 'Nothing left to start: every step is done or dropped. Add one: node .harness/plan.mjs add "<step>"');
+  if (s.state === 'x' || s.state === '-') fail(`${s.id} is already ${s.state === 'x' ? 'done' : 'dropped'}.`);
+  if (cur && cur !== s) fail(`${cur.id} "${cur.title}" is the step in progress. Finish it first (plan.mjs done ${cur.id}), or say why you switch: drop it (plan.mjs drop ${cur.id}) and start ${s.id}.`);
+  s.state = '>';
+  savePlan(plan);
+  return s;
+}
+
+/** Finish a step. Refused while it has an open fix: a correction the user gave during the step must be dealt with. */
+export function finishStep(id = null, { next = true } = {}) {
+  const plan = loadPlan();
+  const s = id ? findStep(plan, id) : currentStep(plan);
+  if (!s) fail(id ? `No step ${id} in the plan.` : 'No step is in progress. Name one: node .harness/plan.mjs done P2');
+  const open = s.fixes.filter((f) => f.open);
+  if (open.length) fail(`${s.id} still has ${open.length} open fix(es) from the user: ${open.map((f) => `${f.id} "${f.text.slice(0, 80)}"`).join('; ')}. Do them, then: node .harness/plan.mjs resolve ${open[0].id} --how "<what you changed>"`);
+  s.state = 'x';
+  let started = null;
+  if (next && !currentStep(plan)) { started = nextOpenStep(plan); if (started) started.state = '>'; }
+  savePlan(plan);
+  return { done: s, started, inbox: plan.inbox.length };
+}
+
+export function dropStep(id, why = '') {
+  const plan = loadPlan();
+  const s = findStep(plan, id); if (!s) fail(`No step ${id} in the plan.`);
+  s.state = '-';
+  if (clean(why)) s.title = `${s.title} (dropped: ${clean(why, 200)})`;
+  savePlan(plan);
+  return s;
+}
+
+// Words that usually mean "change what you are doing now" vs "for later". English and Khmer; a hint, never a verdict:
+// the AI passes --fix or --idea when it knows, and anything unclear lands in the inbox to be sorted.
+const FIX_WORDS = /\b(no|wrong|instead|actually|should(?:n't| not)? be|don'?t|do not|stop|fix|change|rename|not like that|use .{1,40} not|missing|forgot|broken|bug)\b|កែ|ខុស|មិនមែន|ជំនួស|ឈប់|ដូរ/i;
+const IDEA_WORDS = /\b(idea|later|someday|maybe|could we|what if|would be nice|in the future|next version|future|roadmap|eventually|one day)\b|គំនិត|ពេលក្រោយ|អនាគត|ថ្ងៃក្រោយ|កំណែក្រោយ/i;
+
+export function classifyNote(text, { hasCurrent = false } = {}) {
+  const fix = FIX_WORDS.test(text); const idea = IDEA_WORDS.test(text);
+  if (idea && !fix) return 'idea';
+  if (fix && !idea && hasCurrent) return 'fix';
+  return 'inbox';
+}
+
+/** Capture what the user said while the agent was busy. kind: fix | idea | inbox | auto. */
+export function captureNote(text, kind = 'auto') {
+  const t = clean(text); if (!t) fail('Give the note text: node .harness/plan.mjs note "<what the user said>"');
+  const plan = loadPlan();
+  const cur = currentStep(plan);
+  let k = kind === 'auto' ? classifyNote(t, { hasCurrent: !!cur }) : kind;
+  if (k === 'idea') { const r = addIdea(t); return { kind: 'idea', id: r.id, guessed: kind === 'auto' }; }
+  if (k === 'fix' && !cur) k = 'inbox'; // nothing in progress to attach it to
+  const id = plan.nextNote();
+  if (k === 'fix') cur.fixes.push({ id, open: true, at: stamp(), text: t, how: '' });
+  else plan.inbox.push({ id, at: stamp(), text: t });
+  savePlan(plan);
+  return { kind: k, id, step: k === 'fix' ? cur.id : null, guessed: kind === 'auto' };
+}
+
+export function resolveFix(id, how = '') {
+  const plan = loadPlan();
+  for (const s of plan.steps) {
+    const f = s.fixes.find((x) => x.id.toUpperCase() === String(id).toUpperCase());
+    if (!f) continue;
+    if (!clean(how)) fail(`Say what you did about it: node .harness/plan.mjs resolve ${f.id} --how "<what changed>"`);
+    f.open = false; f.how = clean(how, 300);
+    savePlan(plan);
+    return { fix: f, step: s.id };
+  }
+  fail(`No fix ${id} in the plan (inbox notes are sorted with: node .harness/plan.mjs move ${id} fix|idea|step).`);
+}
+
+/** Sort an inbox note (or re-file a fix): fix -> current step, idea -> ROADMAP.md, step -> a new plan step at the end. */
+export function moveNote(id, to) {
+  if (!['fix', 'idea', 'step'].includes(to)) fail('Move it to one of: fix, idea, step');
+  const plan = loadPlan();
+  const U = String(id).toUpperCase();
+  let note = null;
+  const i = plan.inbox.findIndex((x) => x.id.toUpperCase() === U);
+  if (i > -1) note = plan.inbox.splice(i, 1)[0];
+  else for (const s of plan.steps) { const j = s.fixes.findIndex((f) => f.id.toUpperCase() === U); if (j > -1) { note = s.fixes.splice(j, 1)[0]; break; } }
+  if (!note) fail(`No note ${id} in the plan.`);
+  let where;
+  if (to === 'fix') { const cur = currentStep(plan); if (!cur) fail('No step is in progress to attach a fix to. Start one first: node .harness/plan.mjs start'); cur.fixes.push({ id: note.id, open: true, at: note.at, text: note.text, how: '' }); where = cur.id; }
+  else if (to === 'step') { const st = { id: plan.nextStep(), state: ' ', title: note.text.slice(0, 300), fixes: [], extra: [] }; plan.steps.push(st); where = st.id; }
+  savePlan(plan);
+  if (to === 'idea') where = addIdea(note.text, { at: note.at }).id;
+  return { id: note.id, to, where };
+}
+
+// ───────────────────────────── ROADMAP.md ─────────────────────────────
+
+export function readRoadmap(file = PLAN_FILES.roadmap) {
+  const text = read(file);
+  const r = { exists: text !== null, head: ROADMAP_HEAD, ideas: [], intro: [], other: [] };
+  const s = sections(text || '');
+  if (trimBlank(s.head).length) r.head = trimBlank(s.head).join('\n') + '\n';
+  for (const sec of s.sections) {
+    if (!/^ideas\b/i.test(sec.title)) { r.other.push(sec); continue; }
+    for (const line of sec.lines) {
+      const m = !/^\s/.test(line) && line.match(IDEA_RE);
+      if (m) r.ideas.push({ id: m[2] || null, state: (m[1] || ' ').toLowerCase(), at: m[3] || '', text: clean(m[4]), step: m[5] || '' });
+      else r.intro.push(line);
+    }
+  }
+  r.intro = trimBlank(r.intro);
+  let n = Math.max(0, ...r.ideas.map((x) => num(x.id)));
+  for (const x of r.ideas) if (!x.id) x.id = `R${++n}`;
+  r.nextIdea = () => `R${++n}`;
+  return r;
+}
+
+export function renderRoadmap(r) {
+  const out = [r.head.trimEnd(), '', '## Ideas', ''];
+  if (r.intro.length) out.push(...r.intro, '');
+  if (!r.ideas.length) out.push('(no ideas yet: node .harness/plan.mjs note --idea "<idea>")');
+  for (const x of r.ideas) out.push(`- [${x.state}] ${x.id} ${x.at ? `(${x.at}) ` : ''}${x.text}${x.step ? ` → ${x.step}` : ''}`);
+  for (const sec of r.other) out.push('', `## ${sec.title}`, ...trimBlank(sec.lines).length ? ['', ...trimBlank(sec.lines)] : []);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+export function addIdea(text, { at = stamp().slice(0, 10) } = {}) {
+  const r = readRoadmap();
+  const idea = { id: r.nextIdea(), state: ' ', at: String(at).slice(0, 10), text: clean(text), step: '' };
+  r.ideas.push(idea);
+  write(PLAN_FILES.roadmap, renderRoadmap(r));
+  return idea;
+}
+
+/** Move a roadmap idea into the plan as its last step; the idea stays listed, ticked, with the step id. */
+export function promoteIdea(id) {
+  const r = readRoadmap();
+  const idea = r.ideas.find((x) => x.id.toUpperCase() === String(id).toUpperCase());
+  if (!idea) fail(`No idea ${id} in the roadmap.`);
+  if (idea.step) fail(`${idea.id} is already in the plan as ${idea.step}.`);
+  const step = addStep(idea.text);
+  idea.state = 'x'; idea.step = step.id;
+  write(PLAN_FILES.roadmap, renderRoadmap(r));
+  return { idea, step };
+}
+
+// ───────────────────────────── HANDOFF.md ─────────────────────────────
+
+/** Where this agent runs. A hint for the handoff text; --from overrides it. */
+export function detectSide(env = process.env) {
+  return env.HARNESS_SIDE === 'cloud' || env.HARNESS_SIDE === 'local' ? env.HARNESS_SIDE
+    : (env.CLAUDE_CODE_REMOTE || env.CODESPACES || env.GITPOD_WORKSPACE_ID || env.CLOUD_SHELL || env.GITHUB_ACTIONS) ? 'cloud' : 'local';
+}
+
+const git = (args, cwd = ROOT) => { try { const r = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 8000 }); return r.status === 0 ? r.stdout.trim() : null; } catch { return null; } };
+const gitOk = (args) => git(args) !== null;
+
+export function gitFacts() {
+  const head = git(['rev-parse', 'HEAD']);
+  if (!head) return null;
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const upstream = git(['rev-parse', '--abbrev-ref', '@{upstream}']);
+  const counts = upstream ? (git(['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) || '').split(/\s+/).map(Number) : null;
+  const dirty = (git(['status', '--porcelain', '-uall']) || '').split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => !f.startsWith('.harness/memory/HANDOFF.md'));
+  return { head, short: head.slice(0, 9), branch, upstream, behind: counts ? counts[0] : null, ahead: counts ? counts[1] : null, dirty };
+}
+
+const thisHost = () => process.env.HARNESS_HOST || os.hostname();
+/** A handoff waits for someone else: not picked up yet, and not written on this very machine (its writer knows it). */
+const waitingHandoff = () => { const h = readHandoff(); return h && h.meta.at && !h.meta.pickedUpAt && h.meta.host !== thisHost() ? h : null; };
+
+const HEADER_RE = /<!-- harness-handoff (\{.*?\}) -->/;
+
+export function readHandoff(file = PLAN_FILES.handoff) {
+  const text = read(file);
+  if (text === null) return null;
+  let meta = {};
+  try { meta = JSON.parse((text.match(HEADER_RE) || [])[1] || '{}'); } catch { meta = {}; }
+  return { text, meta };
+}
+
+export function writeHandoff({ from = detectSide(), to = null, next = '', note = '', extra = [] } = {}) {
+  const side = from === 'cloud' ? 'cloud' : 'local';
+  const other = to || (side === 'cloud' ? 'local' : 'cloud');
+  const g = gitFacts();
+  const p = planSummary();
+  const meta = { at: new Date().toISOString(), from: side, to: other, branch: g?.branch || null, head: g?.head || null, host: thisHost() };
+  const nextText = clean(next, 600) || (p.current ? `Finish ${p.current.id} "${p.current.title}"${p.current.openFixes.length ? ` (open fixes: ${p.current.openFixes.map((f) => f.id).join(', ')})` : ''}.` : p.next ? `Start ${p.next.id} "${p.next.title}": node .harness/plan.mjs start` : '(not given: ask the user what is next)');
+  const L = ['# Handoff', '', `<!-- harness-handoff ${JSON.stringify(meta)} -->`, `Written ${stamp()} by the ${side} agent, for the ${other} agent. Replaced by the next handoff (git keeps the old ones).`, '', '## Where things are', ''];
+  if (g) {
+    L.push(`- Branch: ${g.branch} at ${g.short}${g.upstream ? ` (${g.ahead ? `${g.ahead} commit(s) NOT pushed to ${g.upstream}` : `pushed to ${g.upstream}`}${g.behind ? `, ${g.behind} behind it` : ''})` : ' (no upstream: nothing is pushed)'}`);
+    L.push(g.dirty.length ? `- Uncommitted changes (${g.dirty.length}), which the other side will NOT see until committed and pushed: ${g.dirty.slice(0, 12).join(', ')}${g.dirty.length > 12 ? ', …' : ''}` : '- Uncommitted changes: none');
+  } else L.push('- Not a git repository: copy this folder by hand, the other side cannot pull it.');
+  if (p.exists) {
+    L.push(`- Plan: ${p.done}/${p.total} step(s) done${p.current ? `; now ${p.current.id} "${p.current.title}"` : ''}${p.next && (!p.current || p.next.id !== p.current.id) ? `; next ${p.next.id} "${p.next.title}"` : ''}`);
+    if (p.openFixes.length) L.push(`- Open fixes from the user: ${p.openFixes.map((f) => `${f.id} (${f.step}) "${f.text.slice(0, 100)}"`).join('; ')}`);
+    if (p.inbox.length) L.push(`- Inbox: ${p.inbox.length} note(s) not sorted yet (node .harness/plan.mjs show)`);
+  } else L.push('- Plan: none yet (.harness/memory/PLAN.md)');
+  for (const e of extra) L.push(`- ${e}`);
+  L.push('', '## Next step', '', nextText);
+  if (clean(note)) L.push('', '## Notes from the last agent', '', clean(note, 2000));
+  L.push('', '## Who does what', '',
+    '- Cloud agent: reads, edits, tests, commits and pushes the working branch. It cannot use this person\'s own AI tool sign-ins (headless dispatch/daemon), see their screen, or read git-ignored personal files (me.md, approvals.json, .env).',
+    '- Local agent: headless harness runs with the allowed AI tools, visual (screen) checks, anything that needs secrets or this machine.',
+    `- Picking up: git pull, then node .harness/plan.mjs pickup (it checks that the commit above is here, then shows this note).`,
+    '- Handing back: node .harness/plan.mjs handoff --next "<the next step>" --note "<what the other side must know>", commit and push it.');
+  write(PLAN_FILES.handoff, L.join('\n') + '\n');
+  return { meta, git: g, plan: p, next: nextText };
+}
+
+/** Read the handoff, check that its commit is in this folder, and mark it picked up. Never changes code. */
+export function pickupHandoff({ side = detectSide() } = {}) {
+  const h = readHandoff();
+  if (!h) fail('No handoff yet (.harness/memory/HANDOFF.md). Ask the other side to run: node .harness/plan.mjs handoff');
+  const warnings = [];
+  const g = gitFacts();
+  if (h.meta.head && g) {
+    if (!gitOk(['cat-file', '-e', `${h.meta.head}^{commit}`])) warnings.push(`This folder does not have the handoff's commit ${h.meta.head.slice(0, 9)} yet: git pull${h.meta.branch ? ` (branch ${h.meta.branch})` : ''} first.`);
+    else if (!gitOk(['merge-base', '--is-ancestor', h.meta.head, 'HEAD'])) warnings.push(`Your HEAD ${g.short} does not contain the handoff's commit ${h.meta.head.slice(0, 9)}: switch to or merge ${h.meta.branch || 'that branch'} first.`);
+    if (h.meta.branch && g.branch && h.meta.branch !== g.branch) warnings.push(`The handoff was written on branch ${h.meta.branch}; you are on ${g.branch}.`);
+  }
+  if (!warnings.length && !h.meta.pickedUpAt) {
+    const meta = { ...h.meta, pickedUpAt: new Date().toISOString(), pickedUpBy: side };
+    write(PLAN_FILES.handoff, h.text.replace(HEADER_RE, `<!-- harness-handoff ${JSON.stringify(meta)} -->`));
+    h.meta = meta;
+  }
+  return { ...h, warnings };
+}
+
+const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return !Number.isFinite(m) ? '' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+
+/** One or two lines for session start and status: the current step, open fixes, unsorted notes, a waiting handoff. */
+export function planStatusLines() {
+  const out = [];
+  const p = planSummary();
+  if (p.exists && p.total) {
+    const parts = [p.current ? `now ${p.current.id} "${p.current.title}" (${p.current.position}/${p.total})` : p.next ? `next ${p.next.id} "${p.next.title}" (not started)` : `all ${p.total} step(s) done or dropped`];
+    if (p.openFixes.length) parts.push(`${p.openFixes.length} open fix(es) from the user`);
+    if (p.inbox.length) parts.push(`${p.inbox.length} note(s) to sort`);
+    out.push(`Plan (.harness/memory/PLAN.md): ${parts.join(', ')} — node .harness/plan.mjs`);
+  }
+  const h = waitingHandoff();
+  if (h) out.push(`HANDOFF.md from the ${h.meta.from || '?'} agent (${ago(h.meta.at)}) is not picked up yet: read it first with node .harness/plan.mjs pickup`);
+  return out;
+}
+
+/** The UserPromptSubmit hint: while a step is in progress, every new message is checked against it. */
+export function promptHint() {
+  const p = planSummary();
+  const lines = [];
+  if (p.current) lines.push(`[Plan] You are on ${p.current.id} "${p.current.title}" (step ${p.current.position} of ${p.total}). If this message changes that step, capture it first: node .harness/plan.mjs note --fix "<their words>". If it is a new idea, node .harness/plan.mjs note --idea "<their words>". Then carry on with ${p.current.id}; do not drop it unless the user says so.`);
+  const h = waitingHandoff();
+  if (h) lines.push(`[Plan] HANDOFF.md from the ${h.meta.from || '?'} agent is not picked up yet: node .harness/plan.mjs pickup before you change anything.`);
+  return lines.join('\n');
+}

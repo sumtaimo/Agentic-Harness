@@ -70,6 +70,8 @@ Add permanent rule (git-tracked):         node .harness/memory.mjs remember "...
 Save local/technical lesson (git-ignored): node .harness/memory.mjs learn "..."
 Remove rule:                               node .harness/memory.mjs forget L3
 `;
+// The Markdown workflow files (.harness/plan.mjs) describe the work in THIS folder: never copied, never overwritten.
+const OWNER_WORK_FILES = ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md'];
 const OBJECTIVES_PLACEHOLDER = '- Project objectives: (describe your product goals here to customize for your own app)';
 // Skills that describe how to work ON this template (install.mjs, its tests, its engine profiles). They stay in this repo:
 // an installed project's .claude/skills/ belongs to Skill Foundry, and these would inject unrelated rules into other workers.
@@ -372,6 +374,7 @@ function copyDir(from, to, rel = '.harness') {
     }
     if (relPath === path.join('.harness', 'memory', 'me.md')) continue; // a person's own profile (git-ignored) never travels and is never touched
     if (relPath === path.join('.harness', 'memory', 'people.md')) continue; // the template team's page never travels; a project's own is kept
+    if (path.dirname(relPath) === path.join('.harness', 'memory') && OWNER_WORK_FILES.includes(entry.name)) continue; // the template's own plan/roadmap/handoff never travel; a project's own are kept
     if (fs.existsSync(d)) {
       const oldSkillHow = untouchedOldSkill(relPath, fs.readFileSync(d, 'utf8'), fs.readFileSync(s, 'utf8'));
       if (oldSkillHow) { fs.copyFileSync(s, d); report.push(`update ${relPath} (${oldSkillHow})`); upgradedSkills.add(relPath.split(path.sep).join('/')); continue; }
@@ -435,6 +438,11 @@ if (RESET) {
   // The template owner's team page lists their people: a template copy starts with nobody on it (git can undo this).
   const people = path.join(H, 'memory', 'people.md');
   if (fs.existsSync(people)) { fs.rmSync(people); console.log('  reset  .harness/memory/people.md (removed: the new team adds itself with memory.mjs me share)'); done.push('.harness/memory/people.md'); }
+  // The template owner's plan, roadmap and handoff describe the template's own work: a copy starts without them.
+  for (const name of OWNER_WORK_FILES) {
+    const f = path.join(H, 'memory', name);
+    if (fs.existsSync(f)) { fs.rmSync(f); console.log(`  reset  .harness/memory/${name} (removed: the plan workflow starts fresh with node .harness/plan.mjs)`); done.push(`.harness/memory/${name}`); }
+  }
   console.log(done.length
     ? `\nReset ${done.length} file(s) in ${target}. Undo (if this folder is in git): git checkout -- ${done.join(' ')}\nNext: fill in .harness/memory/profile.md and the "Project objectives" in .harness/charter.md, then run: node .harness/doctor.mjs`
     : `\nNothing to reset in ${target}: it already has the clean defaults.`);
@@ -696,8 +704,12 @@ else {
         mine.hooks.Stop = mine.hooks.Stop || [];
         const stopPresent = JSON.stringify(mine.hooks.Stop).includes('hook-stop.mjs');
         if (!stopPresent && srcSet.hooks.Stop?.[0]) mine.hooks.Stop.push(srcSet.hooks.Stop[0]);
+        // Plan reminder (plan.mjs hook, 1.0.53): added once; prints nothing unless a PLAN.md step is in progress
+        mine.hooks.UserPromptSubmit = mine.hooks.UserPromptSubmit || [];
+        const planPresent = JSON.stringify(mine.hooks.UserPromptSubmit).includes('plan.mjs hook');
+        if (!planPresent && srcSet.hooks.UserPromptSubmit?.[0]) mine.hooks.UserPromptSubmit.push(srcSet.hooks.UserPromptSubmit[0]);
         fs.writeFileSync(setPath, JSON.stringify(mine, null, 2) + '\n');
-        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'} into existing .claude/settings.json`);
+        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'}${planPresent ? '' : ' + plan reminder'} into existing .claude/settings.json`);
       } catch {
         fs.writeFileSync(path.join(target, '.claude', 'settings.harness.json'), JSON.stringify(srcSet, null, 2) + '\n');
         report.push('! .claude/settings.json is not valid JSON — wrote .claude/settings.harness.json; merge it by hand');

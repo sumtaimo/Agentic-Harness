@@ -48,6 +48,7 @@
       "Bash(node .harness/hunt.mjs prompt:*)",
       "Bash(node .harness/hunt.mjs show:*)",
       "Bash(node .harness/hunt.mjs status:*)",
+      "Bash(node .harness/plan.mjs:*)",
       "Bash(npm test:*)",
       "Bash(node --test:*)"
     ],
@@ -111,6 +112,16 @@
           {
             "type": "command",
             "command": "node .harness/hook-stop.mjs"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .harness/plan.mjs hook"
           }
         ]
       }

@@ -221,6 +221,24 @@ into the foundation file only after your yes (through `lead-ba`, which may then 
   the check output, its scope, the root-cause rule; the last try and a repeated error say so). Empty `catch` blocks that guard
   browser storage or the clipboard, or that state their reason in a comment, no longer raise the anti-cheat warning.
 
+## Plan, roadmap and handoff: the Markdown workflow
+
+Three plain Markdown files in `.harness/memory/`, written with `node .harness/plan.mjs` (committed, kept on upgrade, never
+shipped from the template, and outside every run's file scope so a `verify` never reverts them):
+
+- **`PLAN.md`: steps in order, one at a time.** `add "<step>"`, `start`, `done` (it starts the next step). Hand edits are fine.
+- **Messages that arrive while the AI is busy are captured, not lost.** `note --fix "…"` puts a correction under the current
+  step, and that step cannot be `done` until the fix is resolved (`resolve N3 --how "…"`); `note --idea "…"` goes to
+  `ROADMAP.md`; a plain `note "…"` is guessed from its wording (English and Khmer) and anything unclear waits in the inbox
+  (`move N4 fix|idea|step`). In Claude Code a `UserPromptSubmit` hook reminds the AI of the current step on every message
+  (it prints nothing when no step is in progress).
+- **`ROADMAP.md`: ideas for later.** `promote R2` makes one the plan's last step; `to-backlog P3 --files … --check …` hands a
+  step to the backlog so autopilot runs it.
+- **`HANDOFF.md`: cloud ↔ local (or one editor to another).** `handoff --next "…" --note "…"` writes the branch, commit,
+  what is not pushed or not committed, the plan, open fixes and who does what; commit and push it. The other side runs
+  `git pull` and `pickup`, which first checks that the handoff's commit is in its folder. Session start shows the plan and a
+  handoff nobody picked up yet; `status` (and `status --json` → `plan`) too.
+
 ## 4. What is NOT guaranteed (read this before trusting it with a real project)
 
 - **The judge and the injection scanner are AI- and pattern-based.** A judge can miss a bug and the scanner can miss a cleverly worded injection; the real check still decides PASSED, and the human still reviews the diff.

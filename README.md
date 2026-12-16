@@ -525,6 +525,9 @@ All memory is plain text in `.harness/memory/`, which you can open and edit your
 | `lessons.md` | **you** (`remember`, `/harness:teach`, `promote`) | permanent rules every AI must follow across machines/sessions, highest priority | yes (generic starter) |
 | `auto-lessons.md` | the harness (`daemon`, `visible`) & `memory.mjs learn` | failures, retry recoveries, scope violations & local technical lessons | **no**: personal history |
 | `sessions/*.md` | the harness | one record per task: plan, check, errors, result, rollback | **no**: personal history |
+| `PLAN.md` / `ROADMAP.md` / `HANDOFF.md` | you and your AI (`node .harness/plan.mjs`) | steps worked in order, fixes and ideas captured while the AI is busy, ideas for later, the note for the next agent (cloud ↔ local) | yes (never copied from the template) |
+
+The plan workflow in short: `plan.mjs add "<step>"`, `start`, `done`; `note --fix|--idea "<what you said>"` while the AI works; `handoff` / `pickup` between a cloud and a local agent. Details: `docs/WORKFLOW.md`, "Plan, roadmap and handoff".
 
 How it reaches each AI:
 - **Harness workers** get task-aware memory in their prompt (`memoryContext` / `node .harness/memory.mjs context --goal "…" --files "…"`). Taught rules (`lessons.md`) come first, followed by `auto-lessons.md` entries ranked by relevance to the current goal, files, and failure trace (repeating failures merge cleanly as `seen (Nx)` and lines are capped at 50). If the engine already loads `profile.md` and `lessons.md` itself (Claude Code via `CLAUDE.md` `@imports`), they are **not** injected a second time.

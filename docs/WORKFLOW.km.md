@@ -149,6 +149,23 @@ Harness ដឹងពី *របៀប* ធ្វើការងារ ហើយ 
   scope និងច្បាប់ root-cause) ហើយរក្សាទុកជា `.harness/visible/<run>/retry-<lead>.md`។ `catch` ទទេដែលការពារ localStorage ឬ clipboard
   ឬមាន comment ពន្យល់មូលហេតុ លែងបង្ហាញការព្រមាន anti-cheat ទៀតហើយ។
 
+## ផែនការ roadmap និង handoff៖ workflow ជា Markdown
+
+File Markdown ធម្មតា ៣ ក្នុង `.harness/memory/` សរសេរដោយ `node .harness/plan.mjs` (commit ក្នុង git, រក្សាទុកពេល update,
+មិនចម្លងពី template ទេ ហើយនៅក្រៅ scope របស់ run គ្រប់ដង ដូច្នេះ `verify` មិន revert វាទេ)៖
+
+- **`PLAN.md`៖ ជំហានតាមលំដាប់ ម្ដងមួយ។** `add "<ជំហាន>"`, `start`, `done` (វាចាប់ផ្ដើមជំហានបន្ទាប់ដោយខ្លួនឯង)។ កែដោយដៃក៏បាន។
+- **សារដែលមកពេល AI កំពុងរវល់ ត្រូវកត់ទុក មិនបាត់ទេ។** `note --fix "…"` ដាក់ការកែនៅក្រោមជំហានបច្ចុប្បន្ន ហើយជំហាននោះ `done`
+  មិនបានទេ រហូតដល់ការកែត្រូវដោះស្រាយ (`resolve N3 --how "…"`); `note --idea "…"` ទៅ `ROADMAP.md`; `note "…"` ធម្មតា
+  ត្រូវទាយពីពាក្យ (អង់គ្លេស និងខ្មែរ) ហើយអ្វីដែលមិនច្បាស់រង់ចាំក្នុង inbox (`move N4 fix|idea|step`)។ ក្នុង Claude Code hook
+  `UserPromptSubmit` រំលឹក AI ពីជំហានបច្ចុប្បន្នរាល់សារ (វាមិនបង្ហាញអ្វីទេ ពេលគ្មានជំហានកំពុងធ្វើ)។
+- **`ROADMAP.md`៖ គំនិតសម្រាប់ពេលក្រោយ។** `promote R2` ធ្វើឱ្យគំនិតមួយក្លាយជាជំហានចុងក្រោយនៃផែនការ; `to-backlog P3 --files … --check …`
+  ផ្ញើជំហានទៅ backlog ដើម្បីឱ្យ autopilot ធ្វើ។
+- **`HANDOFF.md`៖ cloud ↔ local (ឬពី editor មួយទៅមួយទៀត)។** `handoff --next "…" --note "…"` សរសេរ branch, commit, អ្វីដែលមិនទាន់ push
+  ឬមិនទាន់ commit, ផែនការ, ការកែដែលនៅបើក និងអ្នកណាធ្វើអ្វី; បន្ទាប់មក commit ហើយ push។ ម្ខាងទៀតរត់ `git pull` និង `pickup`
+  ដែលពិនិត្យមុនថា commit របស់ handoff មាននៅក្នុង folder របស់វា។ ការចាប់ផ្ដើម session បង្ហាញផែនការ និង handoff ដែលមិនទាន់មានអ្នកអាន;
+  `status` (និង `status --json` → `plan`) ក៏ដូចគ្នា។
+
 ## ៨. ការកែលម្អបន្ថែម
 
 - test មិនខូចទៀតទេ ពេលមានការងារក្នុង backlog ឬមាន run កំពុងបើក (`sandbox()` ក្នុង `test/run-tests.mjs`)។

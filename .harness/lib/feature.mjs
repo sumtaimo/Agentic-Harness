@@ -19,7 +19,6 @@ import { fetchSkillsOnDemand } from './skill-fetch.mjs';
 
 export const FEATURE_MAX_STEPS = 12;      // default steps per feature (owner's decision for 1.0.36)
 export const FEATURE_HARD_MAX = 20;       // never more, whatever --max says
-export const FEATURE_STATES = ['DRAFTING', 'DRAFT', 'APPROVED', 'DONE', 'CANCELLED'];
 const SIZES = ['S', 'M', 'L'];
 
 export const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' ').trim()

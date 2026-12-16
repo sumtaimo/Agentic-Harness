@@ -71,7 +71,6 @@ const positional = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[
 
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
 const runDir = visibleRunDir;
-const strip = stripSlash;
 const inside = insideTargets;
 
 function loadRun(id) {
