@@ -21,12 +21,19 @@ the entries newer than the version you had.
   review findings that contradict your original instructions are dropped before they go back to a lead, and you are
   told; `/harness:feature` and `/harness:hunt` give a pick and still let you choose. No role was added or removed. The
   reasons and sources are in `docs/WORKFLOW.md`, "The orchestrator is also your advisor".
+- **Simple mode for people who do not know how to code.** New `/harness:simple <what you want, in your own words>`
+  (any editor: `node .harness/plan.mjs simple prompt "<goal>"`, then `simple add --from <file>`). The analyst turns the
+  goal into at most 8 plain steps in `PLAN.md`, each with what you will see when it is done; the steps are built one at
+  a time through the same checked run as `/harness:run` (the agents still write and test the code). The advisor and
+  the report word every choice as a result, without commands, and name helpers by their job. Plain wording turns on by
+  itself when `me.md` says the person has no coding experience; `HARNESS_PLAIN=1|0` or `brief --plain` override it.
 - **Upgrade.** Rerun the installer: it updates the core and the slash commands. If you changed `team.json`, run
   `node .harness/team.mjs sync-agents` so the named agents get the new report line. No configuration, permission or
   hook change.
 
 **សង្ខេបជាភាសាខ្មែរ** — Orchestrator ឥឡូវជាអ្នកប្រឹក្សា៖ ផ្ដល់ជម្រើស ២-៣ ដែលវាជ្រើសនៅមុនគេ ជាមួយហេតុផល ហើយរង់ចាំអ្នកសម្រេច។
 `brief` ណែនាំចំនួន lead តិចបំផុត ហើយ `verify` បង្ហាញប្លុក `ADVISOR` សម្រាប់ការសម្រេចចិត្តរបស់អ្នក។ មិនបានបន្ថែម ឬលុប role ទេ។
+`/harness:simple` ថ្មី សម្រាប់អ្នកមិនចេះសរសេរកូដ៖ និយាយគោលដៅជាពាក្យធម្មតា ទទួលបានជំហានងាយៗ ហើយ agent នៅតែសរសេរ និង test កូដ។
 
 ## 1.0.53 — 2026-12-16
 

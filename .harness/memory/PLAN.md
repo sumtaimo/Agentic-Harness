@@ -10,6 +10,9 @@ Managed with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 â
 - [x] P3 Clean up: remove dead code, the BOM in hook-guard.mjs, and the old docs/notes handoff files
 - [>] P4 Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)
 - [x] P5 Advisor orchestrator: options with a pick first (brief team-size pick, verify ADVISOR block), leads report assumptions, review findings filtered against the owner's ask; research-based role review (keep 8, add none)
+- [ ] P6 Simple mode for people who do not know how to code: plain goal, plain plan steps with what you will see, plain advisor options, roles behind the scenes; the full code pipeline still runs
+- [ ] P7 Compact commands: fewer, easier commands for everyone (one entry point with a few verbs), old names kept working; ask before removing any
+- [ ] P8 Auto commands: when the person works through an agentic tool, the AI picks and runs the right harness flow itself from their plain words (no command typing); typed commands stay; every safety check stays
 
 ## Inbox
 

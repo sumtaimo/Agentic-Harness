@@ -9,7 +9,7 @@
  * that every changed file belongs to an assigned lead, reverts anything outside, runs the real check, and writes
  * the report for the human. The orchestrator and the agents only do the thinking and the work.
  *
- *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>]
+ *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>] [--plain]
  *   node .harness/visible.mjs brief  --next [--auto-session <id>] [--editor <name>]   take the highest-priority READY backlog item
  *   node .harness/visible.mjs quick  --goal "<small change>" --files "a,b" [--lead <id>] [--check "<cmd>"] [--editor <name>]
  *                                    brief + assign in ONE step for a small 1-3 file change (one lead; same scope, charter and verify rules)
@@ -39,11 +39,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ROOT, FILES, ensureDirs, loadConfig, readJsonSafe, atomicWriteJson, listProjectFiles, detectVerifyCmd, buildRepoMap, memoryContext, recordSession, remember, normalizeTarget, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis, helpIfAsked, decodeText, suggestSubprojectChecks, pendingCostReasons, aiUsageSince, usageTodayLine } from './lib/common.mjs';
-import { plainUserFileErrors } from './lib/common.mjs';
+import { plainUserFileErrors, readMe } from './lib/common.mjs';
 plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear message, not a stack trace
 helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
+import { isPlainPerson } from './lib/simple.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
 import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
@@ -59,7 +60,7 @@ const PLACEHOLDER = /\(describe your product goals here/;
 const config = loadConfig();
 const argv = process.argv.slice(2);
 const [cmd = 'status', ...rest] = argv;
-const BOOLEAN_FLAGS = new Set(['--next', '--force', '--prompt', '--json', '--bugfix', '--stdin', '--compact']);
+const BOOLEAN_FLAGS = new Set(['--next', '--force', '--prompt', '--json', '--bugfix', '--stdin', '--compact', '--plain', '--no-plain']);
 const flag = (n) => {
   const eq = rest.find((a) => a.startsWith(`${n}=`));
   if (eq !== undefined) return eq.slice(n.length + 1);
@@ -133,6 +134,13 @@ function parseJsonText(raw, what, cmdLine, file, fileFlag) {
 }
 
 // ───────────────────────────── helpers: team, prompts, reports ─────────────────────────────
+
+/** Talk in results for this person? --plain / --no-plain, then HARNESS_PLAIN, then me.md (coding experience, answer style). */
+function plainWanted() {
+  if (has('--plain')) return true;
+  if (has('--no-plain')) return false;
+  try { return isPlainPerson(readMe()); } catch { return false; }
+}
 
 function teamOrDie() {
   const team = loadTeam();
@@ -221,7 +229,7 @@ function reportText(run, v) {
   if (v.status === 'PASSED' && run.reviewRequired) L.push('', 'JUDGE REQUIRED: this code change is not DONE until the reviewer judge approves it (it must also answer "Done vs Good": the original goal, and what is still weak or missing).',
     `  Start the read-only reviewer (and security when input, auth, files, network or secrets are touched), then: node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>`);
   if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
-  L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 })));
+  L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
   L.push('', `Cycle ${run.cycles}/${config.maxCycles ?? 3}.`);
   if (v.status === 'PASSED') L.push('', 'Next for you: review the changes (git diff) and commit them when you are happy. Cost: not measured in the editor workflow (see the agent panel for tokens).');
   else if (v.status === 'FAILED') L.push('',
@@ -358,7 +366,8 @@ function brief() {
   if (check.real && !BROWSER_CHECK.test(check.cmd) && Object.keys(snap.map).some((f) => isUiFile(f))) console.log('  ⚠ This project has UI files but the check never opens a browser: a page with a broken script or layout can still pass. If this task changes UI, tell the human and suggest a browser smoke test; the report will ask for a visual review.');
   console.log('\nTeam — delegate ONLY to these named agents, each at most once (their scope is enforced):');
   for (const l of run.leads) console.log(`  - ${l.id} (${l.role}) may own: ${l.scope.join(', ')}`);
-  const advice = adviseTeam({ files: userAllowed, leads: run.leads.filter((l) => run.delegable.includes(l.id)), bugfix: run.bugfix });
+  if (plainWanted()) { run.plain = true; saveRun(run); }
+  const advice = adviseTeam({ files: userAllowed, leads: run.leads.filter((l) => run.delegable.includes(l.id)), bugfix: run.bugfix, plain: run.plain });
   console.log(`\nAdvisor (team size; you decide the final split):\n${advice.lines.map((l) => `  ${l}`).join('\n')}`);
   const foundStates = ['product.md', 'domain.md', 'brand.md'].map((f) => {
     const p = path.join(ROOT, 'docs', 'foundation', f);

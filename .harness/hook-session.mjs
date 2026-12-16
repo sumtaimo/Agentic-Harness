@@ -225,6 +225,10 @@ try {
     // The editor does not load me.md by itself (CLAUDE.md imports only profile.md), so give the chat AI every line here.
     for (const f of person.me.fields) if (!['name', 'hats', 'personal skills'].includes(f.key)) lines.push(`  - ${f.label}: ${f.value}`);
     if (person.me.skills.length) lines.push(`- Personal skills of this person (chat only, never for harness workers): ${person.me.skills.join(', ')}`);
+    try {
+      const { isPlainPerson } = await import('./lib/simple.mjs');
+      if (isPlainPerson(person.me)) lines.push('- This person does not know how to code (me.md). Talk in results they can see and everyday words, name helpers by their job (the builder, the tester), never by role ids, and give decisions as choices with your pick first. For a new goal, offer /harness:simple (or node .harness/plan.mjs simple prompt "<goal>"): the full checked run still builds and tests the code; brief adds --plain.');
+    } catch { /* a hint only */ }
   } else if (person.kind === 'missing') {
     lines.push(`- No personal profile on this machine yet (.harness/memory/me.md, git-ignored). Ask the user, a few at a time in simple words: name, what they do, language for answers, coding experience, how they like answers, and their hats (${HATS.join(', ')}; combinable, e.g. "po, qa"). Then save: ${ME_SETUP_CMD}`);
   } else if (person.kind === 'other-person') {

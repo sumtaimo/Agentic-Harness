@@ -8,6 +8,7 @@ interface Command { cmd: string; where: 'claude' | 'terminal'; key: keyof Dict['
 
 const COMMANDS: Command[] = [
   { cmd: '/harness:run <goal>', where: 'claude', key: 'run' },
+  { cmd: '/harness:simple <goal in your words>', where: 'claude', key: 'simple' },
   { cmd: '/harness:feature <goal>', where: 'claude', key: 'feature' },
   { cmd: '/harness:hunt [area]', where: 'claude', key: 'hunt' },
   { cmd: '/harness:auto', where: 'claude', key: 'auto' },

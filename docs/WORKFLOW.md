@@ -255,6 +255,23 @@ that is yours, and it checks technical facts itself instead of asking you.
   does not know everything you said, so a finding that contradicts your ask is dropped and you are told.
 - `/harness:feature` and `/harness:hunt` now give a pick (which steps or bugs first) and still let you choose.
 
+### Simple mode, for people who do not know how to code
+
+`/harness:simple <what you want, in your own words>` (or, in any editor, `node .harness/plan.mjs simple prompt "<goal>"`
+then `simple add --from <file>`). Simple mode is for people who **do not know how to code but still build real
+software**: the agents write and test the code, and the full checked run (scope, tests, verify, review, visual gate)
+works exactly as in `/harness:run`. Only what the person reads changes:
+
+- The analyst turns the goal into at most 8 plain steps in `PLAN.md`, each with **what you will see** when it is done,
+  plus up to 3 questions with the advisor's pick. `simple add` refuses a malformed or injected reply and warns about
+  technical words (file names, code terms) so the AI says them in everyday words.
+- Steps are built one at a time through the normal checked run (`brief --plain`), and after each one the person hears
+  what they can now see or do, and how to try it.
+- The advisor's choices are worded as results, without commands (`formatAdvice` plain wording); helpers are named by
+  their job (the builder, the tester), never by role ids. The 8 roles stay behind the scenes.
+- Plain wording turns on by itself when `me.md` says the person has no coding experience (or asks for simple words);
+  `HARNESS_PLAIN=1|0` or `brief --plain` / `--no-plain` override it.
+
 Why this shape, from published practice in 2025-2026: the orchestrator-worker pattern pays off for independent,
 parallel pieces and costs several times the tokens of one agent; parallel writers on shared code contradict each other,
 so writes stay one owner per file; read-only helpers and a fresh-context reviewer are the patterns that hold up best;

@@ -22,6 +22,8 @@
  *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
  *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
  *   node .harness/plan.mjs hook                    (Claude Code UserPromptSubmit hook) reminds the AI of the current step
+ *   node .harness/plan.mjs simple prompt "<goal in plain words>"   simple mode: print the analyst's prompt (read-only agent)
+ *   node .harness/plan.mjs simple add --from <file>  add the analyst's plain-language steps (JSON) to PLAN.md
  *
  * Nothing here runs an AI, commits or pushes. Harness workers may only read (show, roadmap).
  */
@@ -95,6 +97,38 @@ try {
       if (!r.ideas.length) { console.log('No ideas yet (node .harness/plan.mjs note --idea "<idea>").'); break; }
       for (const x of r.ideas) console.log(`  ${x.state === 'x' ? '✓' : x.state === '-' ? '–' : '○'} ${x.id} ${x.text}${x.step ? ` → ${x.step}` : ''}`);
       break;
+    }
+    case 'simple': {
+      const S = await import('./lib/simple.mjs');
+      const sub = positional[0];
+      if (sub === 'prompt') {
+        const goal = positional.slice(1).join(' ').trim();
+        if (!goal) throw Object.assign(new Error('Usage: node .harness/plan.mjs simple prompt "<goal in plain words>"'), { code: 'HARNESS_PLAN' });
+        const { readMe } = await import('./lib/common.mjs');
+        const fs = (await import('node:fs')).default;
+        const language = readMe().fields.find((f) => f.key === 'language i want answers in')?.value || '';
+        const foundation = ['product.md', 'domain.md', 'brand.md'].map((f) => `docs/foundation/${f}`).filter((f) => fs.existsSync(f));
+        console.log(S.simplePrompt(goal, { language, foundation }));
+        break;
+      }
+      if (sub === 'add') {
+        const from = val('--from');
+        if (!from) throw Object.assign(new Error('Usage: node .harness/plan.mjs simple add --from <file with the analyst\'s JSON reply>'), { code: 'HARNESS_PLAN' });
+        const fs = (await import('node:fs')).default;
+        let raw; try { raw = fs.readFileSync(from, 'utf8'); } catch { throw Object.assign(new Error(`Cannot read ${from}.`), { code: 'HARNESS_PLAN' }); }
+        const sp = S.parseSimplePlan(raw);
+        const added = sp.steps.map((st) => P.addStep(S.stepTitle(st)));
+        console.log(`Added ${added.length} plain step(s) to PLAN.md${sp.goal ? ` for: ${sp.goal}` : ''}:`);
+        for (const a of added) console.log(`  ○ ${a.id} ${a.title}`);
+        for (const w of sp.warnings) console.log(`  ! ${w}`);
+        if (sp.questions.length) {
+          console.log('Decisions for the person (my pick is marked; nothing starts until they answer):');
+          sp.questions.forEach((q, i) => { console.log(`  ? ${i + 1}. ${q.question}`); q.options.forEach((o, j) => console.log(`      ${j + 1}. ${o}${j + 1 === q.pick ? '  ← my pick' : ''}`)); if (q.why) console.log(`      Why: ${q.why}`); });
+        }
+        console.log('Next: show the person these steps in plain words and ask them to confirm; then work them one at a time (plan.mjs start), each through the normal checked run.');
+        break;
+      }
+      throw Object.assign(new Error('Usage: node .harness/plan.mjs simple prompt "<goal>" | simple add --from <file>'), { code: 'HARNESS_PLAN' });
     }
     case 'promote': { const r = P.promoteIdea(positional[0]); console.log(`${r.idea.id} is now plan step ${r.step.id}: ${r.step.title}`); break; }
     case 'to-backlog': {
