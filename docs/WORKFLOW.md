@@ -221,7 +221,7 @@ into the foundation file only after your yes (through `lead-ba`, which may then 
   the check output, its scope, the root-cause rule; the last try and a repeated error say so). Empty `catch` blocks that guard
   browser storage or the clipboard, or that state their reason in a comment, no longer raise the anti-cheat warning.
 
-## Plan, roadmap and handoff: the Markdown workflow
+## Plan, roadmap and handoff: the Markdown workflow (v1.0.53)
 
 Three plain Markdown files in `.harness/memory/`, written with `node .harness/plan.mjs` (committed, kept on upgrade, never
 shipped from the template, and outside every run's file scope so a `verify` never reverts them):

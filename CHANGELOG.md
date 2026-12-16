@@ -10,6 +10,27 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.53 — 2026-12-16
+
+- **Work a plan in order, without losing what you say mid-step.** New `node .harness/plan.mjs` keeps three Markdown
+  files in `.harness/memory/`: `PLAN.md` (steps worked one at a time; `done` starts the next), `ROADMAP.md` (ideas for
+  later) and `HANDOFF.md`. A correction you send while the AI is busy goes under the current step with `note --fix`,
+  and that step cannot be marked done until the fix is resolved; `note --idea` goes to the roadmap; unclear notes wait
+  in an inbox. `to-backlog` hands a step to autopilot.
+- **Hand work between a cloud and a local agent.** `plan.mjs handoff` records the branch, commit, unpushed and
+  uncommitted work, the plan and the next step; `plan.mjs pickup` on the other side first checks that the commit is
+  there. Session start and `status` (and `status --json` → `plan`) show the current step and a handoff nobody has
+  picked up yet.
+- **Smaller download.** `npx` no longer downloads the tests, the website or maintainer notes (about 2.5 MB → 1.3 MB).
+  The installed harness is the same.
+- **Hooks, permissions and upgrade.** Claude Code gets a `UserPromptSubmit` hook (`node .harness/plan.mjs hook`), which
+  prints a short reminder only while a plan step is in progress, and the allow rule `node .harness/plan.mjs`. Rerun the
+  installer above: it adds both to an existing `.claude/settings.json` once and keeps your own hooks. Your own
+  `PLAN.md`, `ROADMAP.md` and `HANDOFF.md` are kept; the template's are never copied. No configuration migration.
+
+**សង្ខេបជាភាសាខ្មែរ** — `plan.mjs` ថ្មី៖ PLAN.md ធ្វើជំហានតាមលំដាប់ ការកែពេល AI រវល់ត្រូវកត់ទុក ROADMAP.md សម្រាប់គំនិត
+និង HANDOFF.md សម្រាប់ cloud ↔ local។ ការទាញយកតាម npx តូចជាងមុនពាក់កណ្ដាល។
+
 ## 1.0.52 — 2026-12-16
 
 - **Start small tasks in one step.** `visible.mjs quick` combines `brief` and `assign` for one lead. In Git projects,

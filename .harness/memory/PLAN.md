@@ -8,7 +8,7 @@ Managed with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 â
 - [x] P1 Markdown workflow: PLAN.md, ROADMAP.md, HANDOFF.md (plan.mjs, prompt hook, session start, status, install, docs, tests)
 - [x] P2 Smaller download: package.json files whitelist, proved by an install from the packed template in npm run audit
 - [x] P3 Clean up: remove dead code, the BOM in hook-guard.mjs, and the old docs/notes handoff files
-- [ ] P4 Owner: decide the version (1.0.53) and CHANGELOG entry, try plan.mjs in a real project, then release
+- [ ] P4 Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)
 
 ## Inbox
 

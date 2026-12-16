@@ -149,7 +149,7 @@ Harness ដឹងពី *របៀប* ធ្វើការងារ ហើយ 
   scope និងច្បាប់ root-cause) ហើយរក្សាទុកជា `.harness/visible/<run>/retry-<lead>.md`។ `catch` ទទេដែលការពារ localStorage ឬ clipboard
   ឬមាន comment ពន្យល់មូលហេតុ លែងបង្ហាញការព្រមាន anti-cheat ទៀតហើយ។
 
-## ផែនការ roadmap និង handoff៖ workflow ជា Markdown
+## ផែនការ roadmap និង handoff៖ workflow ជា Markdown (v1.0.53)
 
 File Markdown ធម្មតា ៣ ក្នុង `.harness/memory/` សរសេរដោយ `node .harness/plan.mjs` (commit ក្នុង git, រក្សាទុកពេល update,
 មិនចម្លងពី template ទេ ហើយនៅក្រៅ scope របស់ run គ្រប់ដង ដូច្នេះ `verify` មិន revert វាទេ)៖
