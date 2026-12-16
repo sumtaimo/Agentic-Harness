@@ -7782,6 +7782,8 @@ await test('v1.0.50 multi-agent execution hardening: role-less HARNESS_WORKER_FI
 const visIn = (d, input, ...a) => spawnSync(process.execPath, ['.harness/visible.mjs', ...a], { cwd: d, env, encoding: 'utf8', input, timeout: 60000 });
 const gitRepoSandbox = () => {
   const d = sandbox();
+  // Keep JS fixtures byte-identical after checkout even when the host uses core.autocrlf=true.
+  fs.appendFileSync(path.join(d, '.gitattributes'), '\n*.js text eol=lf\n');
   const G = (...a) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
   G('init', '-q', '-b', 'main'); G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
   return { d, G };

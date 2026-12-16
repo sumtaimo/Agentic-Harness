@@ -33,7 +33,14 @@ const {
   FILES
 } = await import('../.harness/lib/common.mjs');
 
-const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+function probeEnv(...dirs) {
+  // A plain object loses the case-insensitive PATH lookup of process.env on Windows.
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.toUpperCase() === 'PATH') delete env[key];
+  env.PATH = dirs.join(path.delimiter);
+  return env;
+}
+
 function useNodeBin(name, scripts) {
   const dir = fs.mkdtempSync(path.join(tmpRoot, `bin-node-${name}-`));
   for (const [bin, code] of Object.entries(scripts)) {
@@ -47,7 +54,7 @@ function useNodeBin(name, scripts) {
       fs.chmodSync(file, 0o755);
     }
   }
-  return { dir, env: { ...process.env, [pathKey]: `${dir}${path.delimiter}${nodeDir}` } };
+  return { dir, env: probeEnv(dir, nodeDir) };
 }
 
 /**
@@ -361,7 +368,7 @@ test('pickModelFromAvailable keeps available preferred models, picks best tier/f
 test('listAvailableModels uses fake agy binary, honors 6h cache and force refresh, and returns null gracefully when binary prints help or fails', () => {
   assert.deepEqual(listAvailableModels(profiles.claude), { supported: false, models: null });
 
-  const emptyEnv = { ...process.env, [pathKey]: nodeDir };
+  const emptyEnv = probeEnv(nodeDir);
   const missing = listAvailableModels(profiles.antigravity, { env: emptyEnv });
   assert.equal(missing.supported, true);
   assert.equal(missing.models, null);

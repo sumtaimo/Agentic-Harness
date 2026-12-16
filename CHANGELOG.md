@@ -10,6 +10,28 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.52 — 2026-12-16
+
+- **Start small tasks in one step.** `visible.mjs quick` combines `brief` and `assign` for one lead. In Git projects,
+  `brief --files` snapshots the selected files and existing changes. A failed check produces retry instructions for
+  each responsible lead. For UI changes, `verify` can attach a screenshot and note when the check succeeds.
+- **Recover files after a rollback.** Editor runs save files they replace or remove in `.harness/visible/<run>/reverted/`.
+  Scoped checks compare against the starting commit even if someone commits during a run. Git file lists now include
+  Khmer, Korean and accented names correctly.
+- **Protect the backlog on Windows.** The harness reads UTF-8 JSON with a BOM and stops before overwriting a backlog
+  with invalid JSON. PowerShell users can pass plans, reports and verdicts through files or stdin.
+- **Run the right checks.** Java and Kotlin projects get Maven or Gradle tests, preferring the project wrapper.
+  When checks live in app folders, `brief` suggests a command for you to review. C# and Ruby tests now follow QA
+  ownership and test integrity rules. Documented empty catches and browser storage or clipboard fallbacks raise fewer false alarms.
+- **Permissions and upgrade.** The Claude Code allow list adds `node .harness/visible.mjs quick`. The existing shell
+  hook checks more PowerShell, cmd and .NET writes to protected paths. Rerun the installer above. No configuration
+  migration is required. If the harness reports invalid backlog JSON, repair the file before retrying.
+
+**សង្ខេបជាភាសាខ្មែរ** — កំណែនេះស្គាល់ឈ្មោះឯកសារជាភាសាខ្មែរក្នុង Git និងរក្សាច្បាប់ចម្លងមុនពេលស្ដារឯកសារ។
+បើទម្រង់ JSON ក្នុង `backlog.json` ខុស ប្រព័ន្ធនឹងឈប់ ដើម្បីរក្សាបញ្ជីការងារចាស់។ អ្នកអាចប្រើ `quick`
+ដើម្បីចាប់ផ្ដើមការងារតូចៗក្នុងមួយជំហាន។ ដើម្បីដំឡើងកំណែថ្មី សូមប្រើពាក្យបញ្ជាខាងលើ។
+[មើលរបៀបប្រើជាភាសាខ្មែរ](docs/WORKFLOW.km.md)។
+
 ## 1.0.51 — 2026-12-02
 
 - **Parallel worktree isolation enabled by default (`"useGitWorktrees": "auto"`):** `.harness/config.json` now ships with
