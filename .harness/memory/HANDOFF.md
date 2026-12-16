@@ -1,6 +1,6 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T06:01:18.475Z","from":"cloud","to":"local","branch":"lab","head":"77f57341db2c7552c9495f9ffeeeeaf52fbcf1ad","host":"vm"} -->
+<!-- harness-handoff {"at":"2026-12-16T06:01:18.475Z","from":"cloud","to":"local","branch":"lab","head":"77f57341db2c7552c9495f9ffeeeeaf52fbcf1ad","host":"vm","pickedUpAt":"2026-12-16T06:14:26.591Z","pickedUpBy":"local"} -->
 Written 2026-12-16 06:01 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
