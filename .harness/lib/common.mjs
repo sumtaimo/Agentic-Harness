@@ -1171,6 +1171,29 @@ export function realNorm(p) {
 }
 export const isSameDir = (a, b) => realNorm(a) === realNorm(b);
 
+/**
+ * `git status` for the project folder only, with paths relative to it: [{ xy, file, orig }] (orig = the old path of a
+ * rename or copy), or null outside git. Git prints paths from the top of the repository, so a project that is a
+ * subfolder of a bigger repository ("frontend/" inside it) used to see "frontend/src/a.js" for its own "src/a.js",
+ * and files outside the folder too. `-- .` keeps only this folder; its prefix is taken off every path.
+ */
+export function gitStatusEntries(cwd = ROOT, { untracked = true } = {}) {
+  const opt = { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 };
+  const r = spawnSync('git', ['status', '--porcelain', untracked ? '-uall' : '-uno', '-z', '--', '.'], opt);
+  if (r.status !== 0) return null;
+  const pre = String(spawnSync('git', ['rev-parse', '--show-prefix'], opt).stdout || '').trim().replace(/\\/g, '/');
+  const own = (p) => (!p ? '' : !pre ? p : p.startsWith(pre) ? p.slice(pre.length) : '');
+  const entries = String(r.stdout || '').split('\0').filter(Boolean);
+  const out = [];
+  for (let i = 0; i < entries.length; i++) {
+    const xy = entries[i].slice(0, 2);
+    const file = own(entries[i].slice(3));
+    const orig = /[RC]/.test(xy) ? own(entries[++i] || '') : '';
+    if (file) out.push({ xy, file, ...(orig ? { orig } : {}) });
+  }
+  return out;
+}
+
 /** Validate an external --cwd / task.cwd folder: must exist as a directory outside .git/.harness and be a git worktree root of this same repository. */
 export function validateExternalWorkRoot(dir, root = ROOT, label = '--cwd') {
   const fatalErr = (msg) => Object.assign(new Error(msg), { fatal: true });

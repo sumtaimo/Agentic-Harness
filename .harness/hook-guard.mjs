@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readCharter, matchesAny, leadOwns, isTestFilePath } from './lib/governance.mjs';
+import { readCharter, matchesAny, leadOwns, isTestFilePath, caseInsensitiveFs, projectRelPath } from './lib/governance.mjs';
 import { VISIBLE_TERMINAL, insideTargets } from './lib/handoff.mjs';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -112,7 +112,7 @@ const READONLY_AGENTS = new Set(['reviewer', 'security']);
  * Evaluate a target file path.
  * Returns { decision: 'allow' | 'deny' | 'ask', reason: string, activeRun?: object }.
  */
-export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env = process.env } = {}) {
+export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env = process.env, caseInsensitive = caseInsensitiveFs(root) } = {}) {
   if (typeof file !== 'string' || !file) return { decision: 'allow', reason: '' };
   if (env.HARNESS_WORKER === '1' && env.HARNESS_WORKER_READONLY === '1') {
     return { decision: 'deny', reason: `read-only harness worker (${env.HARNESS_WORKER_ID || 'worker'}) may not edit files (${file})` };
@@ -121,9 +121,13 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
   if (aid && READONLY_AGENTS.has(aid)) {
     return { decision: 'deny', reason: `read-only agent (${agentId}) may not edit files (${file})` };
   }
-  const rel = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
-  if (rel.startsWith('../') || rel === '..' || path.isAbsolute(rel)) return { decision: 'allow', reason: '' };
+  // Windows and macOS: "SRC/App.js" is the same file as "src/App.js", so paths and patterns are compared without case
+  // there (before, a different spelling slipped past the gate and the charter's forbiddenPaths).
+  const rel = projectRelPath(root, file, { caseInsensitive });
+  if (rel === null) return { decision: 'allow', reason: '' };
   const low = rel.toLowerCase();
+  const key = caseInsensitive ? low : rel;
+  const fold = (list) => (caseInsensitive ? (list || []).map((g) => String(g).toLowerCase()) : (list || []));
   const base = low.split('/').pop();
   const installed = fs.existsSync(path.join(root, '.harness', 'MANIFEST.json'));
 
@@ -156,7 +160,7 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
     if (base === '.env.example' && /^\.env\*?$/i.test(s)) return false;
     return true;
   });
-  if (extraForbidden.length && matchesAny(rel, extraForbidden)) {
+  if (extraForbidden.length && matchesAny(key, fold(extraForbidden))) {
     return { decision: 'deny', reason: `${rel} is forbidden by .harness/charter.md (forbiddenPaths)` };
   }
 
@@ -168,7 +172,7 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
     if (env.HARNESS_WORKER_FILES) {
       let allowed = null;
       try { allowed = JSON.parse(env.HARNESS_WORKER_FILES); } catch { allowed = null; }
-      if (Array.isArray(allowed) && allowed.length && !insideTargets(rel, allowed)) {
+      if (Array.isArray(allowed) && allowed.length && !insideTargets(key, fold(allowed))) {
         return { decision: 'deny', reason: `${rel} is outside worker ${env.HARNESS_WORKER_ID || ''} targetFiles (${allowed.join(', ')})` };
       }
     }
@@ -185,7 +189,7 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
   const controllerFirst = cfg.guard?.controllerFirst !== undefined ? Boolean(cfg.guard.controllerFirst) : installed;
   if (controllerFirst && !low.startsWith('.harness/') && !low.startsWith('.agent-state/') && !low.startsWith('.claude/') && !low.startsWith('.agents/')) {
     const governed = governedGlobs(root, charter);
-    if (matchesAny(rel, governed)) {
+    if (matchesAny(key, fold(governed))) {
       const open = listOpenVisibleRuns(root);
       const active = open.length ? open[open.length - 1] : null;
       if (!active) {
@@ -202,10 +206,11 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
       }
       const leads = active.leads || [];
       const hasQaLead = leads.some((l) => String(l.role).toUpperCase() === 'QA_AUDITOR');
+      const foldedLeads = leads.map((l) => ({ ...l, scope: fold(l.scope) }));
       const owner = active.assignments.find((a) => {
-        if (!insideTargets(rel, a.files)) return false;
-        const lead = leads.find((l) => l.id === a.lead);
-        return !lead || !leads.length || leadOwns(lead, rel, leads);
+        if (!insideTargets(key, fold(a.files))) return false;
+        const lead = foldedLeads.find((l) => l.id === a.lead);
+        return !lead || !leads.length || leadOwns(lead, key, foldedLeads);
       });
       if (!owner) {
         const assignedList = active.assignments.flatMap((a) => a.files || []).join(', ');
@@ -239,7 +244,7 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
           };
         }
       }
-      return { decision: 'allow', reason: '', activeRun: active };
+      return { decision: 'allow', reason: '', activeRun: active, rel };
     }
   }
 
@@ -460,8 +465,7 @@ export function commandGuardDecision(cmd, root, { branches = protectedBranches(r
     }
     if (res.decision === 'ask' && !askReason) askReason = `shell command modifies guarded path — ${res.reason}`;
     if (res.decision === 'allow' && res.activeRun) {
-      const rel = path.relative(root, path.resolve(root, target)).split(path.sep).join('/');
-      attributed.push({ runId: res.activeRun.id, file: rel });
+      attributed.push({ runId: res.activeRun.id, file: res.rel });
     }
   }
   if (askReason) return { decision: 'ask', reason: askReason };
@@ -526,8 +530,7 @@ if (isMain) {
     if (res.decision === 'deny') emitDeny(res.reason);
     if (res.decision === 'ask') emitAsk(res.reason);
     if (res.activeRun && targetFile) {
-      const rel = path.relative(root, path.resolve(root, targetFile)).split(path.sep).join('/');
-      recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: rel });
+      recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: res.rel });
     }
     emitAllow();
   } else if (/^(Bash|PowerShell|run_command)$/i.test(tool)) {

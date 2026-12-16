@@ -45,7 +45,7 @@ helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
-import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety } from './lib/governance.mjs';
+import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
 import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
 
@@ -269,7 +269,7 @@ function brief() {
     for (const part of rawFiles.split(',').map((s) => s.trim()).filter(Boolean)) {
       const norm = normalizeTarget(part);
       if (!norm) die(`Invalid --files entry "${part}": must be a safe relative project path outside .git and .harness.`);
-      userAllowed.push(norm);
+      userAllowed.push(diskCaseTarget(ROOT, norm));
     }
     if (!userAllowed.length) die('--files gave no valid relative paths.');
   }
@@ -454,6 +454,8 @@ function assign() {
     plan = { __error: e };
   }
   run.assignAttempts += 1;
+  // Windows / macOS: "SRC/App.js" and "src/App.js" are one file; keep the disk's spelling so scope checks agree.
+  if (!plan.__error && Array.isArray(plan?.assignments)) for (const a of plan.assignments) if (Array.isArray(a?.files)) a.files = a.files.map((f) => (typeof f === 'string' ? diskCaseTarget(ROOT, f) : f));
   try {
     if (plan.__error) throw plan.__error;
     validateDelegation(plan, { leads, delegable: new Set(run.delegable), userAllowed: run.userAllowed });

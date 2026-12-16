@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { ROOT, HARNESS_DIR, atomicWriteJson, readJsonSafe, listProjectFiles, isSameDir, engineUsable, ROUTABLE_ENGINES, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis } from './common.mjs';
+import { ROOT, HARNESS_DIR, atomicWriteJson, readJsonSafe, listProjectFiles, isSameDir, gitStatusEntries, engineUsable, ROUTABLE_ENGINES, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis } from './common.mjs';
 import { matchesAny, leadOwns } from './governance.mjs';
 
 export const VISIBLE_DIR = path.join(HARNESS_DIR, 'visible');
@@ -127,30 +127,21 @@ export function watchedRuleFiles() {
 }
 
 export function dirtyGitFiles() {
-  const r = spawnSync('git', ['status', '--porcelain', '-uall', '-z'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  if (r.status !== 0 || !r.stdout) return [];
-  const entries = r.stdout.split('\0').filter(Boolean);
-  const out = [];
-  for (let i = 0; i < entries.length; i++) {
-    const status = entries[i].slice(0, 2);
-    const file = entries[i].slice(3);
-    if (status.startsWith('R') || status.startsWith('C')) i++; // next NUL entry is the previous path
-    if (file && !file.startsWith('.harness/')) out.push(file);
-  }
-  return out;
+  return (gitStatusEntries(ROOT) || []).map((e) => e.file).filter((f) => !f.startsWith('.harness/'));
 }
 
 /**
  * Git can stand in for a full-tree hash when ROOT is the top of a git work tree that has a HEAD commit: every file
  * outside the scope that an agent touches then shows up in `git status`, and `git checkout HEAD -- <file>` restores it.
- * In a subfolder of a repository `git status` paths are relative to the repository top, so the shortcut is not used there.
+ * A project that is a subfolder of a bigger repository can use it too: gitStatusEntries keeps only the folder's own files,
+ * with paths relative to it. Not when git ignores the folder: git status would then show none of its changes.
  */
 export function gitScopedSnapshotUsable(root = ROOT) {
   try {
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
     if (top.status !== 0 || !top.stdout.trim()) return false;
     // Git expands Windows 8.3 names even when Node started in a short TEMP path.
-    if (!isSameDir(top.stdout.trim(), root)) return false;
+    if (!isSameDir(top.stdout.trim(), root) && spawnSync('git', ['check-ignore', '-q', '--no-index', '.'], { cwd: root, stdio: 'ignore', timeout: 5000 }).status !== 1) return false;
     return spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, stdio: 'ignore', timeout: 5000 }).status === 0;
   } catch { return false; }
 }
@@ -186,7 +177,7 @@ export function captureSnapshot(scope = [], baseFiles = null, { maxFiles = MAX_V
     if (merged.length <= maxFiles) { projectFiles = merged; total = merged.length; scopedMode = true; }
     if (baseFiles) {
       for (const f of dirty) {
-        if (!(f in baseFiles) && !fs.existsSync(path.join(ROOT, f)) && spawnSync('git', ['cat-file', '-e', `${baseRef || 'HEAD'}:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
+        if (!(f in baseFiles) && !fs.existsSync(path.join(ROOT, f)) && spawnSync('git', ['cat-file', '-e', `${baseRef || 'HEAD'}:./${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
           baseFiles[f] = 'HEAD';
         }
       }
@@ -237,7 +228,7 @@ export function restoreVisibleFiles(run, files) {
       if (f in run.baseline.files && run.baseline.files[f] !== 'HEAD') {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(path.join(dir, f), dest);
-      } else if (run.baseline.scoped && spawnSync('git', ['cat-file', '-e', `${run.baseline.head || 'HEAD'}:${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
+      } else if (run.baseline.scoped && spawnSync('git', ['cat-file', '-e', `${run.baseline.head || 'HEAD'}:./${f}`], { cwd: ROOT, stdio: 'ignore' }).status === 0) {
         // the version from the commit the run started at (not today's HEAD: an agent may have committed since)
         const co = spawnSync('git', ['checkout', run.baseline.head || 'HEAD', '--', f], { cwd: ROOT, stdio: 'ignore' });
         if (co.status !== 0) { failed.push(f); continue; }

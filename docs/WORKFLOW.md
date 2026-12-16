@@ -215,6 +215,12 @@ into the foundation file only after your yes (through `lead-ba`, which may then 
   (for example `Java (Spring Boot, Maven) in backend/ + Node.js/TypeScript, Next.js in frontend/`).
 - **Nothing reverted is lost:** when `verify` reverts an out-of-scope change, or `rollback`/a halted run restores files, the
   version it replaced or removed is kept in `.harness/visible/<run>/reverted/` (a person's file made during the run included).
+- **Letter case on Windows and macOS:** `SRC/App.js` and `src/App.js` are one file there, so the pre-tool guard (Controller-First
+  gate, charter `forbiddenPaths`, a worker's own files) compares paths without case, and `brief --files` and `assign` store the
+  disk's spelling; a different spelling no longer slips past the gate or reads as an out-of-scope edit at `verify`.
+- **A project inside a bigger git repository** (for example `frontend/` of a monorepo): `git status` paths are read relative to
+  the project folder, so the fast `--files` brief works there too and an out-of-scope edit is still caught and reverted. A
+  folder that git ignores keeps the full-tree check.
 - **Evidence in the same step:** `verify <run> --screenshot shot.png --note "390px, dark"` attaches the screenshot when the check
   passed and UI changed (the same checks as `visual attach`).
 - **Self-healing after a failure:** a failed `verify` prints a ready retry prompt for each responsible lead (diagnosis, the end of

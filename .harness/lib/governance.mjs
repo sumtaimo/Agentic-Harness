@@ -17,6 +17,74 @@ export const GOV = {
   releases: DIRS.releases
 };
 
+// ───────────────────────────── path case (Windows, macOS) ─────────────────────────────
+
+const ciCache = new Map();
+/**
+ * Does this folder live on a case-insensitive file system (Windows, the default macOS volume)? Asked of the disk, not
+ * the platform name: the same folder spelled with swapped letter case is looked up, and must be the very same folder.
+ */
+export function caseInsensitiveFs(dir) {
+  const abs = path.resolve(dir);
+  if (ciCache.has(abs)) return ciCache.get(abs);
+  let ci = process.platform === 'win32';
+  const swapped = abs.replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+  if (swapped !== abs) {
+    try {
+      const a = fs.statSync(abs); const b = fs.statSync(swapped);
+      ci = a.dev === b.dev && a.ino === b.ino;
+    } catch { ci = process.platform === 'win32'; }
+  }
+  ciCache.set(abs, ci);
+  return ci;
+}
+
+/**
+ * The project-relative path ("src/App.js") of a file an agent names, or null when it lies outside the project.
+ * On a case-insensitive file system "D:\DRM\SRC\app.js" is the same file as "d:\drm\src\App.js", so the root is
+ * compared without case and every folder or file that already exists takes its spelling from the disk.
+ */
+export function projectRelPath(root, file, { caseInsensitive = caseInsensitiveFs(root) } = {}) {
+  const absRoot = path.resolve(root);
+  const abs = path.resolve(absRoot, String(file));
+  let rel;
+  if (caseInsensitive) {
+    const r = absRoot.toLowerCase(); const a = abs.toLowerCase();
+    if (a === r) rel = '';
+    else if (a.startsWith(r.endsWith(path.sep) ? r : r + path.sep)) rel = abs.slice(absRoot.length).replace(/^[\\/]+/, '');
+    else return null;
+  } else {
+    rel = path.relative(absRoot, abs);
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  }
+  const parts = rel.split(/[\\/]+/).filter(Boolean);
+  if (caseInsensitive) {
+    let dir = absRoot;
+    for (let i = 0; i < parts.length; i++) {
+      let names; try { names = fs.readdirSync(dir); } catch { break; }
+      if (!names.includes(parts[i])) {
+        const hit = names.filter((n) => n.toLowerCase() === parts[i].toLowerCase());
+        if (hit.length !== 1) break;
+        parts[i] = hit[0];
+      }
+      dir = path.join(dir, parts[i]);
+    }
+  }
+  return parts.join('/');
+}
+
+/**
+ * A target a person or an orchestrator typed ("SRC/app.js", "Docs/"), spelled the way the disk spells it, on a
+ * case-insensitive file system only: the check that compares changed files with the assignments then sees one file,
+ * not an "out of scope" edit and its twin. Patterns ("src/**") and paths that do not exist yet are kept as typed.
+ */
+export function diskCaseTarget(root, target, { caseInsensitive = caseInsensitiveFs(root) } = {}) {
+  const t = String(target);
+  if (!caseInsensitive || /[*?]/.test(t)) return t;
+  const rel = projectRelPath(root, t, { caseInsensitive });
+  return rel === null || rel === '' ? t : `${rel}${/[\\/]$/.test(t) ? '/' : ''}`;
+}
+
 // ───────────────────────────── glob matching ─────────────────────────────
 
 /** Minimal glob → RegExp. `**` any depth, `*` within a segment, `?` one char. No "/" in pattern = match any basename. */
@@ -958,7 +1026,7 @@ function extractAddedHunks({ rel, root, baseVal, curVal, baselineDir, baseRef, h
           return [diskText.split(/\r?\n/)];
         }
       }
-      const inBase = spawnSync('git', ['cat-file', '-e', `${ref}:${rel}`], { cwd: root, stdio: 'ignore', timeout: 5000 }).status === 0;
+      const inBase = spawnSync('git', ['cat-file', '-e', `${ref}:./${rel}`], { cwd: root, stdio: 'ignore', timeout: 5000 }).status === 0;
       if (inBase) {
         const diffArgs = ref === 'HEAD' ? ['diff', '-U0', 'HEAD', '--', rel] : ['diff', '-U0', ref, 'HEAD', '--', rel];
         const dr = spawnSync('git', ['--no-pager', ...diffArgs], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 5000 });

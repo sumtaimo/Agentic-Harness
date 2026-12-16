@@ -90,6 +90,7 @@ const drop = (dir, task) => fs.writeFileSync(path.join(dir, '.harness', 'inbox',
 const runOnce = (dir) => node(dir, ['.harness/daemon.mjs', '--once']);
 
 async function test(name, fn) {
+  if (process.env.HARNESS_TEST_ONLY && !name.includes(process.env.HARNESS_TEST_ONLY)) return; // run a few tests while working
   try { await fn(); passed++; console.log(`  ✔ ${name}`); } catch (e) { failed++; console.log(`  ✖ ${name}\n      ${e.stack.split('\n').slice(0, 3).join('\n      ')}`); }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
@@ -8248,6 +8249,69 @@ await test('one command or none: /harness routes to every flow, a fresh install 
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
   const i = node(REPO, ['install.mjs', proj]);
   assert(i.status === 0 && fs.existsSync(path.join(proj, '.claude', 'commands', 'harness.md')) && fs.existsSync(path.join(proj, '.claude', 'commands', 'harness', 'simple.md')), 'install copies /harness and /harness:simple: ' + i.stderr);
+});
+
+await test('R4 Windows/macOS letter case: the Controller-First gate, forbiddenPaths and assignments compare paths without case on a case-insensitive disk', async () => {
+  const G = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'governance.mjs')).href);
+  const H = await import(pathToFileURL(path.join(REPO, '.harness', 'hook-guard.mjs')).href);
+  const d = sandbox();
+  const cfgPath = path.join(d, '.harness', 'config.json');
+  const cfg = json(cfgPath); cfg.guard = { controllerFirst: true }; fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  agentsWrite(d, [['src/App.js', 'A'], ['src/util.js', 'U']]);
+  // The disk itself says whether case matters (a tmp folder on Linux: yes; Windows and default macOS: no).
+  fs.writeFileSync(path.join(d, 'probe.txt'), 'x');
+  assert(G.caseInsensitiveFs(d) === fs.existsSync(path.join(d, 'PROBE.TXT')), 'caseInsensitiveFs must agree with the disk');
+  const CI = { caseInsensitive: true };
+  assert(G.projectRelPath(d, 'SRC/APP.JS', CI) === 'src/App.js', 'existing folders and files take the disk spelling: ' + G.projectRelPath(d, 'SRC/APP.JS', CI));
+  assert(G.projectRelPath(d, path.join(d.toUpperCase(), 'src', 'new.js'), CI) === 'src/new.js', 'a root spelled in other letter case is still the project');
+  assert(G.projectRelPath(d, path.join(d, '..', 'elsewhere.js'), CI) === null && G.projectRelPath(d, 'SRC/APP.JS', { caseInsensitive: false }) === 'SRC/APP.JS', 'outside → null; a case-sensitive disk keeps the spelling');
+  assert(G.diskCaseTarget(d, 'Src/app.JS', CI) === 'src/App.js' && G.diskCaseTarget(d, 'SRC/', CI) === 'src/' && G.diskCaseTarget(d, 'SRC/**', CI) === 'SRC/**' && G.diskCaseTarget(d, 'Src/app.JS', { caseInsensitive: false }) === 'Src/app.JS', 'diskCaseTarget');
+  const dec = (f, extra = {}) => H.fileGuardDecision(f, d, { ...CI, env: {}, ...extra });
+  // Before: these spellings slipped past every check on Windows and macOS.
+  assert(dec('Node_Modules/pkg/index.js').decision === 'deny', 'charter forbiddenPaths must hold whatever the letter case');
+  assert(dec('SRC/App.js').decision === 'deny' && /no active harness run/.test(dec('SRC/App.js').reason), 'Controller-First must block SRC/ with no run');
+  assert(dec(path.join(d.toUpperCase(), 'src', 'App.js')).decision === 'deny', 'Controller-First must block an absolute path whose root is spelled in other case (macOS path.relative gave ../)');
+  assert(dec('Src/x.js', { env: { HARNESS_WORKER: '1', HARNESS_WORKER_FILES: JSON.stringify(['src/App.js']) } }).decision === 'deny'
+    && dec('SRC/APP.js', { env: { HARNESS_WORKER: '1', HARNESS_WORKER_FILES: JSON.stringify(['src/App.js']) } }).decision === 'allow', 'headless worker scope ignores letter case');
+  const id = runIdOf(vis(d, 'brief', '--goal', 'g', '--files', 'src/App.js', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/App.js'] }])).status === 0, 'assign');
+  const ok = dec('SRC/APP.JS', { agentId: 'lead-dev' });
+  assert(ok.decision === 'allow' && ok.rel === 'src/App.js', 'the assigned file in other letter case is the same file: ' + JSON.stringify(ok));
+  assert(dec('src/UTIL.js').decision === 'deny', 'an unassigned file stays blocked');
+  assert(H.fileGuardDecision('SRC/App.js', d, { caseInsensitive: false, env: {} }).decision === 'allow', 'case-sensitive disk: SRC/ is another folder, not governed (unchanged behavior)');
+});
+
+await test('R5 project in a subfolder of a bigger git repository: git status paths are the project\'s own, out-of-scope edits are still caught and reverted', async () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-subrepo-'));
+  const d = path.join(top, 'app');
+  fs.cpSync(sandbox(), d, { recursive: true });
+  fs.appendFileSync(path.join(d, '.gitattributes'), '\n*.js text eol=lf\n');
+  agentsWrite(d, [['src/a.js', 'A0'], ['src/b.js', 'B0']]);
+  agentsWrite(top, [['other/x.txt', 'X0']]);
+  const G = (...a) => spawnSync('git', a, { cwd: top, encoding: 'utf8' });
+  G('init', '-q', '-b', 'main'); G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  agentsWrite(d, [['src/a.js', 'A1'], ['src/new.js', 'N']]); agentsWrite(top, [['other/x.txt', 'X1']]);
+  const probe = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "const h = await import(process.argv[1]); console.log(JSON.stringify({ dirty: h.dirtyGitFiles().sort(), usable: h.gitScopedSnapshotUsable() }));",
+    pathToFileURL(path.join(d, '.harness', 'lib', 'handoff.mjs')).href], { cwd: d, encoding: 'utf8', env: { ...env, HARNESS_ROOT: d } });
+  const got = JSON.parse(probe.stdout || '{}');
+  assert(JSON.stringify(got.dirty) === JSON.stringify(['src/a.js', 'src/new.js']), 'before: "app/src/a.js" and the sibling "other/x.txt": ' + probe.stdout + probe.stderr);
+  assert(got.usable === true, 'a subfolder project can use the git-scoped snapshot: ' + probe.stdout);
+  agentsWrite(d, [['src/a.js', 'A0']]); fs.rmSync(path.join(d, 'src', 'new.js'));
+  const id = runIdOf(vis(d, 'brief', '--goal', 'g', '--files', 'src/a.js', '--check', PASS));
+  assert(id && runJson(d, id).baseline.scoped === true, 'brief must use the scoped (git) baseline in a subfolder');
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])).status === 0, 'assign');
+  agentsWrite(d, [['src/a.js', 'A2'], ['src/b.js', 'HACKED'], ['src/c.js', 'rogue']]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && v.stdout.includes('src/b.js:') && v.stdout.includes('src/c.js:'), 'both out-of-scope edits must be reported:\n' + v.stdout);
+  assert(read(d, 'src/b.js') === 'B0' && !fs.existsSync(path.join(d, 'src', 'c.js')) && read(d, 'src/a.js') === 'A2', 'out-of-scope edits reverted, the assigned file kept');
+  assert(read(top, 'other/x.txt') === 'X1', 'a file outside the project folder is never touched');
+  // A project folder that git ignores shows no changes in git status: the git shortcut must not be used there.
+  const ign = path.join(top, 'ignored'); fs.mkdirSync(ign); fs.appendFileSync(path.join(top, '.gitignore'), '\nignored/\n');
+  fs.cpSync(path.join(d, '.harness', 'lib'), path.join(ign, '.harness', 'lib'), { recursive: true });
+  const p2 = spawnSync(process.execPath, ['--input-type=module', '-e', "const h = await import(process.argv[1]); console.log(h.gitScopedSnapshotUsable());",
+    pathToFileURL(path.join(ign, '.harness', 'lib', 'handoff.mjs')).href], { cwd: ign, encoding: 'utf8', env: { ...env, HARNESS_ROOT: ign } });
+  assert(p2.stdout.trim() === 'false', 'an ignored folder must not use the git shortcut: ' + p2.stdout + p2.stderr);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

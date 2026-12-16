@@ -13,6 +13,8 @@ Managed with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 â
 - [x] P6 Simple mode for people who do not know how to code: plain goal, plain plan steps with what you will see, plain advisor options, roles behind the scenes; the full code pipeline still runs
 - [x] P7 Compact commands: fewer, easier commands for everyone (one entry point with a few verbs), old names kept working; ask before removing any
 - [x] P8 Auto commands: when the person works through an agentic tool, the AI picks and runs the right harness flow itself from their plain words (no command typing); typed commands stay; every safety check stays
+- [x] P9 Controller-First gate path checks are case-sensitive (matters on Windows and macOS)
+- [x] P10 dirtyGitFiles paths are repo-root relative when the project is a subfolder of a bigger git repository
 
 ## Inbox
 

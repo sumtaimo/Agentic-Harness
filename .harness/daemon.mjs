@@ -33,7 +33,7 @@ import {
   resolveProfile, memoryContext, recordSession, remember, listLessons, detectVerifyCmd, buildRepoMap, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis,
   listProjectFiles, safeTarget, normalizeTarget, isSecretFile, isSameDir, validateExternalWorkRoot,
   winQuote, winCommandLine, needsWinShell, MODEL_TIERS, chooseModelTier, resolveModel, compatibleModelFor, listAvailableModels, pickModelFromAvailable, isModelUnavailableError, pendingCostReasons, loadApprovals, engineUsable, helpIfAsked, aiUsageSince, usageLine, usageTodayLine,
-  harnessPidAlive, workerName
+  harnessPidAlive, workerName, gitStatusEntries
 } from './lib/common.mjs';
 helpIfAsked(import.meta.url); // "--help" prints the usage; it must never start the controller
 
@@ -1395,13 +1395,10 @@ async function collectChange(plan, gitCtx) {
       out.files = names;
       if (names.length) out.diff = (await execFileAsync('git', ['diff', gitCtx.baseSha, 'HEAD', '--', ...names], { cwd: root, maxBuffer: 32 * 1024 * 1024 })).stdout;
     } else if (await isGitRepo(root)) {
-      const entries = (await execFileAsync('git', ['status', '--porcelain', '-uall', '-z'], { cwd: root })).stdout.split('\0').filter(Boolean);
       const tracked = []; const added = [];
-      for (let i = 0; i < entries.length; i++) {
-        const st = entries[i].slice(0, 2); const file = entries[i].slice(3);
-        if (st.startsWith('R') || st.startsWith('C')) i++;
+      for (const { xy, file } of gitStatusEntries(root) || []) {
         if (!keep(file)) continue;
-        (st === '??' ? added : tracked).push(file);
+        (xy === '??' ? added : tracked).push(file);
       }
       out.files = [...tracked, ...added];
       if (tracked.length) out.diff = (await execFileAsync('git', ['diff', 'HEAD', '--', ...tracked], { cwd: root, maxBuffer: 32 * 1024 * 1024 })).stdout;
@@ -1490,22 +1487,14 @@ async function runJudgeGate(plan, task, cycle, gitCtx) {
 
 /** Tracked files currently modified/deleted/staged in git, or null when not a git repository. */
 async function dirtyTrackedFiles(root) {
-  try {
-    const out = (await execFileAsync('git', ['status', '--porcelain', '-z'], { cwd: root, maxBuffer: 16 << 20 })).stdout;
-    const entries = out.split('\0').filter(Boolean);
-    const dirty = new Set();
-    for (let i = 0; i < entries.length; i++) {
-      const st = entries[i].slice(0, 2);
-      const file = entries[i].slice(3).replace(/\\/g, '/');
-      if (/[RC]/.test(st)) {
-        const orig = (entries[++i] || '').replace(/\\/g, '/');
-        if (orig) dirty.add(orig);
-      }
-      if (st === '??' || !file) continue;
-      dirty.add(file);
-    }
-    return dirty;
-  } catch { return null; }
+  const entries = gitStatusEntries(root, { untracked: false });
+  if (!entries) return null;
+  const dirty = new Set();
+  for (const { xy, file, orig } of entries) {
+    if (orig) dirty.add(orig);
+    if (xy !== '??' && file) dirty.add(file);
+  }
+  return dirty;
 }
 
 /**
@@ -1618,12 +1607,7 @@ async function auditDaemonPatch(plan, task, outputs, cycle, backup, gitCtx, preR
       const changedFiles = (stdout || '').split('\0').filter((f) => f && !f.startsWith('.harness/'));
       curFiles = Object.fromEntries(changedFiles.map((f) => [f, 'CHANGED']));
     } else if (await isGitRepo(auditRoot)) {
-      const { stdout } = await execFileAsync('git', ['status', '--porcelain', '-uall', '-z'], { cwd: auditRoot });
-      const entries = (stdout || '').split('\0').filter(Boolean);
-      for (let i = 0; i < entries.length; i++) {
-        const st = entries[i].slice(0, 2);
-        const file = entries[i].slice(3);
-        if (st.startsWith('R') || st.startsWith('C')) i++;
+      for (const { xy: st, file } of gitStatusEntries(auditRoot) || []) {
         if (!file || file.startsWith('.harness/') || st[0] === 'D' || st[1] === 'D') continue;
         if (allTargets.length && !inScope(file, allTargets)) continue;
         const abs = path.join(auditRoot, file);
