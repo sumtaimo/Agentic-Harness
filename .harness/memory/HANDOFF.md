@@ -1,17 +1,17 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T06:45:45.559Z","from":"cloud","to":"local","branch":"lab","head":"55c776423d356ba110b143b067d9ecebb5107efb","host":"vm"} -->
-Written 2026-12-16 06:45 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-16T06:46:17.237Z","from":"cloud","to":"local","branch":"lab","head":"c7b42d1d0bcc9b1267b7bc1d1a071ef465a85bb0","host":"vm"} -->
+Written 2026-12-16 06:46 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 55c776423 (pushed to origin/lab)
-- Uncommitted changes (20), which the other side will NOT see until committed and pushed: claude/agents/lead-ba.md, .claude/agents/lead-dev.md, .claude/agents/lead-qa.md, .claude/agents/lead-ux.md, .claude/commands/harness/auto.md, .claude/commands/harness/feature.md, .claude/commands/harness/hunt.md, .claude/commands/harness/run.md, .harness/lib/governance.mjs, .harness/memory/PLAN.md, .harness/memory/ROADMAP.md, .harness/roles/po-architect.json, …
-- Plan: 4/5 step(s) done; next P4 "Owner: try plan.mjs and the advisor in a real project, then release 1.0.54 (version and CHANGELOG entries are on lab)"
+- Branch: lab at c7b42d1d0 (2 commit(s) NOT pushed to origin/lab)
+- Uncommitted changes: none
+- Plan: 4/5 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: try the advisor (brief pick, verify ADVISOR block) and plan.mjs in a real project, then release 1.0.54 with git push origin lab:release
+Owner: lab is now 1.0.54 (advisor). Release 1.0.53 from your own checked commit, or release 1.0.54 after trying the advisor (brief pick, verify ADVISOR block) in a real project
 
 ## Notes from the last agent
 
