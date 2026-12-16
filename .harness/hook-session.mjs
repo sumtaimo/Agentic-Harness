@@ -216,6 +216,7 @@ try {
     `- Memory: ${taughtCount} taught rule(s) (already loaded via CLAUDE.md), ${autoLessonsCount} auto-lesson(s) (task-ranked via memory.mjs context)`
   ];
   for (const l of updateLines) lines.push(`- ${l}`);
+  lines.push('- No command needed: when the person asks for work in plain words, pick the flow yourself (table in .claude/commands/harness.md; AGENTS.md "No command needed"), say which in one sentence, and run it with every check.');
   for (const l of planLines) lines.push(`- ${l}${l.startsWith('Plan') ? '. Work the plan in order; a message that changes the current step is captured with plan.mjs note --fix, a new idea with plan.mjs note --idea (AGENTS.md, "The Markdown workflow")' : ''}`);
   if (configError) lines.push(`- WARNING: .harness/config.json is invalid (${configError}); fix its JSON syntax before running tasks.`);
   // The person at this machine (me.md, git-ignored). Onboarding happens in chat, never as a prompt here.

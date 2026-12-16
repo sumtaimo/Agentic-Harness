@@ -272,6 +272,14 @@ works exactly as in `/harness:run`. Only what the person reads changes:
 - Plain wording turns on by itself when `me.md` says the person has no coding experience (or asks for simple words);
   `HARNESS_PLAIN=1|0` or `brief --plain` / `--no-plain` override it.
 
+### One command, or none
+
+`/harness <what you want>` is the one command to remember in Claude Code: it picks the flow (status, simple mode, bug
+fix, small change, big feature, bug hunt, backlog, sessions, teach, doctor, team) from a short table, says which one and
+why, and runs it. In any agentic editor you do not even need that: ask your AI in plain words and it picks and runs the
+flow itself (session start and `AGENTS.md`, "No command needed", tell it how). The other slash commands and the
+`node .harness/…` commands keep working as shortcuts. Picking the flow automatically never skips a check.
+
 Why this shape, from published practice in 2025-2026: the orchestrator-worker pattern pays off for independent,
 parallel pieces and costs several times the tokens of one agent; parallel writers on shared code contradict each other,
 so writes stay one owner per file; read-only helpers and a fresh-context reviewer are the patterns that hold up best;

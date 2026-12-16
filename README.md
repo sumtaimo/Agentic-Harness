@@ -6,6 +6,28 @@ changes if they fail**, keeps a **memory** of how you like to work, and can **wo
 backlog on its own** as a governed "act as me" controller with PO / BA / DEV / QA / UX roles (plus read-only `reviewer` and `security` audits).
 You can use it without being able to code.
 
+## Start in 5 minutes (no coding needed)
+
+You do not need to know how to code. The AI agents write and test the code for you; you say what you want and make the
+decisions.
+
+1. **Install once.** You need Node.js 18+ and git. In your project folder, run:
+   `npx github:sumtaimo/Agentic-Harness#release .`
+2. **Open your project** in Claude Code or Antigravity (or Cursor, VS Code with an AI agent).
+3. **Say what you want, in your own words.** For example: "a page where customers can book a table". In Claude Code you
+   can also type `/harness <what you want>`. You do not need to learn any other command.
+4. **Check the plan.** The AI writes a short plan in plain steps, each with what you will see when it is done, and asks
+   you to confirm before it starts.
+5. **Let it work.** It builds one step at a time and runs the tests and checks itself. A step only counts as done when
+   the real checks pass; if they fail, it tries again or undoes the change.
+6. **Decide when asked.** When there is a choice, the AI gives 2 or 3 options with its pick first and one reason. You
+   just say yes, or pick another.
+7. **Change your mind any time.** If you have a new idea or a correction while it is busy, just say it: it is written
+   down in the plan (or in the roadmap for later), not lost.
+
+Tell it once that you do not code (it asks your name, language and experience the first time), and it will talk in
+results you can see instead of technical words.
+
 ## Quick Install (1-Minute Setup)
 
 You need **Node.js 18+** and **git**. The harness has no packages to install.
@@ -244,7 +266,7 @@ harness menu). In VS Code every one of them is also a button: *Tasks: Run Task �
 | `node .harness/status.mjs --full` | `npm run status -- --full` | everything at once: what needs you, status and recent events, then doctor, usage and team |
 | `node .harness/ui.mjs` | `npm run ui` | the web dashboard |
 
-In Antigravity, Cursor and VS Code there are no slash commands: use the `node .harness/…` commands above or the VS Code buttons (an editor agent can do the AI step itself: `node .harness/feature.mjs prompt F1`, then `expand F1 --from <file>`). `feature` and `hunt` work with every AI tool you allowed (Claude, Antigravity, Codex). In Claude Code the same ideas are `/harness:run`, `/harness:simple` (for people who do not know how to code: say what you want in your own words; the agents still write and test the code), `/harness:feature`, `/harness:hunt`, `/harness:auto`, `/harness:status` and `/harness:teach`.
+In Antigravity, Cursor and VS Code there are no slash commands: use the `node .harness/…` commands above or the VS Code buttons (an editor agent can do the AI step itself: `node .harness/feature.mjs prompt F1`, then `expand F1 --from <file>`). `feature` and `hunt` work with every AI tool you allowed (Claude, Antigravity, Codex). **One command is enough:** in Claude Code type `/harness <what you want>` and it picks the flow; in any agentic editor you can simply ask your AI in plain words and it picks and runs the flow itself, with every check. In Claude Code the same ideas are also shortcuts: `/harness:run`, `/harness:simple` (for people who do not know how to code: say what you want in your own words; the agents still write and test the code), `/harness:feature`, `/harness:hunt`, `/harness:auto`, `/harness:status` and `/harness:teach`.
 
 Start in one step from any terminal (**`npm start`** or `node .harness/start.mjs`, `--summary` for overview only, `--json` for scripts) for an interactive numbered menu `[1]`–`[6]` (`[1]` Continue unfinished work incl. `handoff`/`resume`/`verify`/`rollback`/`report`; `[2]` New task incl. `--branch uat`, `--cwd`, and `--model`; `[3]` Setup & Team incl. `engines`, `auto-assign`, `sync-agents`, and `validate`; `[4]` Backlog & Autopilot incl. `approve`, `ready`/`block`/`pop`/`releases`, `tick`, and loop; `[5]` Session board incl. `checkpoint`, `handoff`, `--cwd`, `merge`, `cleanup`; `[6]` Usage 7d/30d, status, memory rules/context/auto-lessons, `--brief`, and Web UI `[7]`), or use **Command Palette → Tasks: Run Task**:
 

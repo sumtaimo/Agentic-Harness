@@ -8234,6 +8234,22 @@ await test('simple mode: plain-person detection, plain advisor wording without c
   assert(b.status === 0 && /Plain words for the person/.test(b.stdout), 'brief --plain:\n' + b.stdout + b.stderr);
 });
 
+await test('one command or none: /harness routes to every flow, a fresh install gets it, and session start tells any agentic editor to pick the flow itself', () => {
+  const one = fs.readFileSync(path.join(REPO, '.claude', 'commands', 'harness.md'), 'utf8');
+  const flows = fs.readdirSync(path.join(REPO, '.claude', 'commands', 'harness')).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+  const routed = flows.filter((f) => one.includes(`/harness:${f}`));
+  const missing = flows.filter((f) => !routed.includes(f) && f !== 'tick');
+  assert(!missing.length, '/harness routes to every flow (tick is a maintenance step): missing ' + missing.join(', '));
+  assert(/Never skip the controller's checks/.test(one), 'automatic routing keeps every check');
+  assert(/No command needed/.test(fs.readFileSync(path.join(REPO, 'AGENTS.md'), 'utf8')), 'AGENTS.md tells every editor');
+  const dir = sandbox();
+  const r = node(dir, ['.harness/hook-session.mjs']);
+  assert(/No command needed/.test(r.stdout), 'session start says so:\n' + r.stdout.slice(0, 600));
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  const i = node(REPO, ['install.mjs', proj]);
+  assert(i.status === 0 && fs.existsSync(path.join(proj, '.claude', 'commands', 'harness.md')) && fs.existsSync(path.join(proj, '.claude', 'commands', 'harness', 'simple.md')), 'install copies /harness and /harness:simple: ' + i.stderr);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

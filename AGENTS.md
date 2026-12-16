@@ -186,6 +186,16 @@ should be checked automatically, or when it can be split across parallel workers
 
 Check it is ready: `node .harness/doctor.mjs` · current state: `node .harness/status.mjs` · interactive menu: `npm start` (`node .harness/start.mjs`, `--summary` for overview only).
 
+### No command needed: you pick the flow (any agentic editor)
+
+When the person asks for work in plain words, do not ask them for a command: pick the flow yourself with the table in
+`.claude/commands/harness.md` (status, simple mode for people who do not know how to code, bug fix, small change, big
+feature, bug hunt, backlog, sessions, teach, doctor, team), say in one short sentence which flow and why, and run it.
+In Claude Code the flows are the slash commands (`/harness <anything>` routes for them); in Antigravity, Cursor or VS Code
+use the same steps through the node commands (`visible.mjs brief/assign/verify`, `feature.mjs`, `hunt.mjs`,
+`plan.mjs simple`). Automatic never means fewer checks: scope, verify, review, the visual gate and every ask-first rule
+stay. Answer a plain question that changes no file directly, without a flow.
+
 ### In Claude Code you are the ORCHESTRATOR (this is the preferred way)
 
 Workflow: **human → controller → you (orchestrator) → named agents → controller verify → report to the human.**

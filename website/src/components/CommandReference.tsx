@@ -7,6 +7,7 @@ import { fmt, type Dict } from '../data/i18n';
 interface Command { cmd: string; where: 'claude' | 'terminal'; key: keyof Dict['cmd']['items'] }
 
 const COMMANDS: Command[] = [
+  { cmd: '/harness <what you want>', where: 'claude', key: 'one' },
   { cmd: '/harness:run <goal>', where: 'claude', key: 'run' },
   { cmd: '/harness:simple <goal in your words>', where: 'claude', key: 'simple' },
   { cmd: '/harness:feature <goal>', where: 'claude', key: 'feature' },

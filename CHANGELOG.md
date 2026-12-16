@@ -27,13 +27,17 @@ the entries newer than the version you had.
   a time through the same checked run as `/harness:run` (the agents still write and test the code). The advisor and
   the report word every choice as a result, without commands, and name helpers by their job. Plain wording turns on by
   itself when `me.md` says the person has no coding experience; `HARNESS_PLAIN=1|0` or `brief --plain` override it.
+- **One command, or none.** New `/harness <what you want>` picks the right flow from a short table and runs it; in any
+  agentic editor you can just ask in plain words and the AI picks and runs the flow itself (session start and
+  `AGENTS.md`, "No command needed"). Every other command still works as a shortcut, and no check is skipped.
+- **README: "Start in 5 minutes (no coding needed)"**, a plain-language start for people who do not know how to code.
 - **Upgrade.** Rerun the installer: it updates the core and the slash commands. If you changed `team.json`, run
   `node .harness/team.mjs sync-agents` so the named agents get the new report line. No configuration, permission or
   hook change.
 
 **សង្ខេបជាភាសាខ្មែរ** — Orchestrator ឥឡូវជាអ្នកប្រឹក្សា៖ ផ្ដល់ជម្រើស ២-៣ ដែលវាជ្រើសនៅមុនគេ ជាមួយហេតុផល ហើយរង់ចាំអ្នកសម្រេច។
 `brief` ណែនាំចំនួន lead តិចបំផុត ហើយ `verify` បង្ហាញប្លុក `ADVISOR` សម្រាប់ការសម្រេចចិត្តរបស់អ្នក។ មិនបានបន្ថែម ឬលុប role ទេ។
-`/harness:simple` ថ្មី សម្រាប់អ្នកមិនចេះសរសេរកូដ៖ និយាយគោលដៅជាពាក្យធម្មតា ទទួលបានជំហានងាយៗ ហើយ agent នៅតែសរសេរ និង test កូដ។
+`/harness <អ្វីដែលអ្នកចង់បាន>` ជា command តែមួយ (ឬគ្រាន់តែសួរ AI ជាពាក្យធម្មតា)។ `/harness:simple` ថ្មី សម្រាប់អ្នកមិនចេះសរសេរកូដ៖ និយាយគោលដៅជាពាក្យធម្មតា ទទួលបានជំហានងាយៗ ហើយ agent នៅតែសរសេរ និង test កូដ។
 
 ## 1.0.53 — 2026-12-16
 

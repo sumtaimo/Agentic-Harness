@@ -83,15 +83,23 @@ const sha256Norm = (text, trimEnd = false) => {
 // SHA-256 digests (LF-normalized, exact or trimEnd) of historical template stock files so upgrades refresh untouched
 // template commands, agents, roles, starter-stub spec-writer, and team configs while keeping any file the user edited.
 const OLD_STOCK_SHA = {
+  '.harness/roles/po-architect.json': [
+    '5f7043053df3dc0f7e8ed09dbb1e2fc2bef7efae5a175c2de875658605ca676a' // 1.0.53
+  ],
+  '.claude/commands/harness/hunt.md': [
+    '11a8491cea86e72794e9b79d12990c714029d8ea334deaf037beb7589e862a16' // 1.0.53
+  ],
   '.claude/commands/harness/auto.md': [
     '19b4b2f1d90f7e6ee47503c4f2dc95ebb3cf2206dbd482c2cf053c4270a5ca7e',
     '1be2268cc11063f942eafc26e00a9fa773c28009191829503acf6bfc9ec76573',
     '8c325913846a044e09e68009c1488c9e4f05bd89c9ac71ff1daf84f412729256',
-    '3f32c962583b2f59d45c29e751818aa8c1303debf527d5429b7f1020e3a6775e'
+    '3f32c962583b2f59d45c29e751818aa8c1303debf527d5429b7f1020e3a6775e',
+    '4dab7140e989011db502380e2da0f1ae3a64b3bfc6924093146cda561e0c9854' // 1.0.53
   ],
   '.claude/commands/harness/feature.md': [
     'd1cf928ce5c83102d1461d2a2f570dd3336d7772f0f2c92a08dc28dec886287a',
-    'e2179afc046732fa3b3835f84369a2ab9c48eba3681e64e2e308b4ab2de3a67b'
+    'e2179afc046732fa3b3835f84369a2ab9c48eba3681e64e2e308b4ab2de3a67b',
+    'cb6854f1e5d12326bda186771ac1642ab7a5bcc853cb62be531a87261725db3b' // 1.0.53
   ],
   '.claude/commands/harness/run.md': [
     '91e4348f14b366adfd2f8af15d3424e91009b7c0773eb6e596b4339379a34e25',
@@ -115,7 +123,8 @@ const OLD_STOCK_SHA = {
     '27e4deba6a58df2eca35501f7391b1186ae1be355a7f61861726eb4aa58520dc',
     'e6b52d22126dedc6ae93b3c0f3ed347b2e15e8386a9587473b38a7c500064ae8',
     '8f0a5db401a58b9dc9a096d8d1d42da457cf844483b3516f82187421fad1eb93',
-    '6d16e6a17d7f002d9b987f7c842ac6ab30298f0b760e013ea57c85fdf5bea320'
+    '6d16e6a17d7f002d9b987f7c842ac6ab30298f0b760e013ea57c85fdf5bea320',
+    'c1ca0ffca13f768b565d8d301bd6611b9b386cfef3280afcfa4f19acacd2b871' // 1.0.53
   ],
   '.claude/commands/harness/sessions.md': [
     'cd5efa9437aece54154318230068435d9538b00b892d9475c217a269e54a355e',
