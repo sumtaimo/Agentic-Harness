@@ -10,6 +10,32 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.55 — 2026-12-16
+
+- **Done contract.** Before any lead starts, the read-only reviewer agrees what "done" means and how each point is
+  checked: `node .harness/visible.mjs contract <run> --prompt` prints its prompt, `contract <run> --file <reply>` saves
+  2 to 8 criteria (each checked by a test, a command, a person looking, or the reviewer reading the change, with a plain
+  sentence of what you will see). Every lead's prompt carries the list, the report shows it after PASSED (in plain words
+  with `--plain`, and in simple mode the plan step's "you will see" is part of it), the reviewer judge runs whenever a
+  contract exists, and its verdict must answer each criterion (`"contract": [{"id":"C1","met":true,"evidence":"…"}]`);
+  a criterion not met blocks the run.
+- **Strictness levels.** Optional `"strictness"` in `.harness/config.json`: `light` (no contract, short brief, no intake
+  questions), `standard` (the default: contract recommended) or `strict` (contract required before `assign`, `quick`
+  refused, every change judged, docs-only and test-only too). A run may only ask for a stricter level
+  (`brief --strictness strict`). Scope, verify, the charter and memory/secret safety never relax. `doctor` shows the level.
+- **Windows and macOS letter case.** `SRC/App.js` and `src/App.js` are one file there: the pre-tool guard (Controller-First
+  gate, charter `forbiddenPaths`, a worker's files) now compares paths without case, and `brief --files` and `assign` keep
+  the disk's spelling. Before, another spelling slipped past the gate.
+- **Projects inside a bigger git repository** (a `frontend/` or `backend/` folder of a monorepo): `git status` is read
+  for the project folder only, with its own paths, so out-of-scope edits are caught and reverted there too (editor and
+  headless runs), and the fast `--files` brief works in such a folder.
+- **Upgrade.** Rerun the installer. No configuration, permission or hook change is needed: without `"strictness"` a
+  project stays at `standard`, which only adds a note when a run has no done contract.
+
+**សង្ខេបជាភាសាខ្មែរ** — Done contract៖ មុន agent ចាប់ផ្ដើម reviewer ព្រមព្រៀងថា "រួច" មានន័យអ្វី និងពិនិត្យដោយរបៀបណា (ជាពាក្យធម្មតា
+"អ្វីដែលអ្នកនឹងឃើញ") ហើយ reviewer វិនិច្ឆ័យតាមបញ្ជីនោះ។ កម្រិតតឹងរ៉ឹង `light` · `standard` · `strict` ក្នុង `config.json`៖ បន្ធូរជំហានខ្លះបាន
+តែ scope, verify, charter និង memory នៅតឹងជានិច្ច។ កែ bug ២៖ path អក្សរធំ-តូចលើ Windows/macOS និង project ជា folder រងក្នុង git repo ធំ។
+
 ## 1.0.54 — 2026-12-16
 
 - **The orchestrator is also your advisor.** When a choice is yours it gives 2-3 options with its pick first, one reason
