@@ -121,7 +121,9 @@ export function parseJudgeVerdict(raw, { agent = 'reviewer' } = {}) {
     });
   }
   if (errors.length) return { verdict: null, errors };
-  return { verdict: { verdict: v.verdict, scores, doneVsGood, findings, summary: typeof v.summary === 'string' ? v.summary.replace(/\s+/g, ' ').slice(0, 300) : '' }, errors: [] };
+  // "contract": the reviewer's answer per done-contract criterion; the controller checks it against the run's contract.
+  const contract = Array.isArray(v.contract) ? v.contract.slice(0, 20).filter((c) => c && typeof c === 'object').map((c) => ({ id: String(c.id ?? '').slice(0, 10), met: c.met, evidence: typeof c.evidence === 'string' ? c.evidence : '' })) : undefined;
+  return { verdict: { verdict: v.verdict, scores, doneVsGood, findings, summary: typeof v.summary === 'string' ? v.summary.replace(/\s+/g, ' ').slice(0, 300) : '', ...(contract ? { contract } : {}) }, errors: [] };
 }
 
 /**
@@ -144,6 +146,7 @@ export function formatJudge(agent, verdict, decision) {
   const L = [`JUDGE — ${agent}: ${decision.approved ? 'APPROVED ✔' : 'BLOCKED ✖'}${verdict.summary ? ` — ${verdict.summary}` : ''}`,
     `  Scores: ${Object.entries(verdict.scores).map(([k, s]) => `${k} ${s === null ? 'n/a' : `${s}/5`}`).join(' · ')}`];
   if (verdict.doneVsGood) L.push(`  Done vs Good — the original goal: ${verdict.doneVsGood.intent}`, '  Still weak or missing:', ...verdict.doneVsGood.weak.map((w) => `    - ${w}`));
+  if (Array.isArray(verdict.contract) && verdict.contract.length) L.push('  Done contract:', ...verdict.contract.map((c) => `    ${c.met === true ? '✔' : '✖'} ${c.id} — ${c.evidence}`));
   if (!decision.approved) L.push(...decision.reasons.map((r) => `  ✖ ${r}`));
   for (const f of verdict.findings) L.push(`  [${f.severity}] ${f.file || '(no file)'}${f.line ? `:${f.line}` : ''} — ${f.issue}${f.fix ? ` → ${f.fix}` : ''}`);
   return L.join('\n');

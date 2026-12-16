@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { ROOT, FILES, DIRS, ensureDirs, loadConfig, resolveProfile, engineUsable, listLessons, probeEngine, profileFlags, engineConsent, usesCliDefault, winCommandLine, needsWinShell, findAllOnPath, checkCore, detectVerifyCmd, listProjectFiles, which, helpIfAsked, REMOVED_ENGINES, personStatus, ME_SETUP_CMD, meFile, readPeople, listAvailableModels, pickModelFromAvailable } from './lib/common.mjs';
 helpIfAsked(import.meta.url);
 import { SKILL_MATCH, SKILL_SCHEMA_MAX, unsupportedSkillPointers, readCharter, loadRoles, loadSkills, skillRulesNotGranted, skillToolsFor, readBacklog, backlogCounts, validateBacklog, listReleases, loadTeam, validateTeam, syncAgents, planScopeAdaptation } from './lib/governance.mjs';
+import { resolveStrictness, STRICTNESS_SUMMARY } from './lib/contract.mjs';
 
 ensureDirs();
 const ok = (m) => console.log(`  ✔ ${m}`);
@@ -268,6 +269,7 @@ console.log('\nAgent team (hierarchy: orchestrator → leads → workers)');
           note(`project folders outside team/charter scopes (${adapt.uncoveredDirs.join(', ')}) — preview: node .harness/team.mjs adapt-scopes`);
         }
       }
+      { const st = resolveStrictness(config); if (st.note) warn(st.note); else ok(`strictness: ${st.level}${st.source === 'default' ? ' (default)' : ''} — ${STRICTNESS_SUMMARY[st.level]}; scope, verify, charter and memory safety never relax`); }
       ok(`workflow: human → controller → orchestrator (editor session) → named agents → controller verify → report. Autonomous mode: ${charter.autonomous ? 'ON' : 'off'} (${charter.autonomous ? 'acts on READY tasks; plans new ones only once the charter objectives are filled in' : 'set "- autonomous: on" in charter.md to enable'})`);
     }
   }

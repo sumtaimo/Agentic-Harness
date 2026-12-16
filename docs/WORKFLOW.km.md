@@ -215,6 +215,26 @@ long-running apps (2026-03-24) និង subagents guide (2026-04-07); Cognition
 (2026-04-22); LangChain អំពីពេលគួរបង្កើត multi-agent (2025-06-16); ឯកសារ Claude Code agent teams (ចាប់ផ្ដើម 3-5 នាក់,
 ម្ចាស់មួយក្នុងមួយ file)។
 
+## Done contract និងកម្រិតតឹងរ៉ឹង (v1.0.55)
+
+**Done contract៖** មុន lead ណាមួយចាប់ផ្ដើម reviewer (អានតែប៉ុណ្ណោះ) សរសេរថា "រួច" មានន័យអ្វីសម្រាប់ run នេះ និងពិនិត្យចំណុចនីមួយៗដោយរបៀបណា។
+
+1. `node .harness/visible.mjs contract <RUN_ID> --prompt` បង្ហាញ prompt សម្រាប់ reviewer (បន្ថែម `--plain` សម្រាប់អ្នកមិនចេះកូដ)។
+2. រក្សាទុកចម្លើយ JSON របស់វា៖ `node .harness/visible.mjs contract <RUN_ID> --file <reply.json>`។ មាន ២ ដល់ ៨ ចំណុច
+   នីមួយៗពិនិត្យដោយ `test`, `command`, `look` (មនុស្សមើល) ឬ `review` (reviewer អានការកែ) ព្រមទាំងប្រយោគធម្មតា៖ អ្វីដែលអ្នកនឹងឃើញពេលរួច។
+3. `assign` ដាក់បញ្ជីនេះក្នុង prompt របស់ lead គ្រប់គ្នា ហើយវាមិនអាចប្ដូរបានទេ បន្ទាប់ពី lead ចាប់ផ្ដើម។
+4. ក្រោយ PASSED, reviewer ត្រូវឆ្លើយចំណុចនីមួយៗ (`"contract": [{"id":"C1","met":true,"evidence":"…"}]`)។ ចំណុចដែលមិនបានសម្រេច រារាំង run។
+
+**កម្រិតតឹងរ៉ឹង** (`"strictness"` ក្នុង `.harness/config.json`; បើគ្មាន វាជា `standard`)៖
+
+| កម្រិត | Done contract | Brief | Reviewer judge |
+|---|---|---|---|
+| `light` | បិទ | ខ្លី គ្មានសំណួរ intake | តាម `review` ក្នុង config.json |
+| `standard` (លំនាំដើម) | ណែនាំ | ពេញ | តាម `review`; ជានិច្ចពេលមាន contract |
+| `strict` | ចាំបាច់មុន `assign` (`quick` ត្រូវបដិសេធ) | ពេញ | ការកែគ្រប់យ៉ាង រួមទាំង docs និង test |
+
+Run មួយអាចសុំកម្រិតតឹងជាង (`brief --strictness strict`) តែមិនអាចសុំធូរជាងទេ។ **មិនដែលបន្ធូរ៖** scope, verify, charter និងសុវត្ថិភាព memory/secret។
+
 ## ៨. ការកែលម្អបន្ថែម
 
 - test មិនខូចទៀតទេ ពេលមានការងារក្នុង backlog ឬមាន run កំពុងបើក (`sandbox()` ក្នុង `test/run-tests.mjs`)។

@@ -294,6 +294,45 @@ system (2025-06-13), harness design for long-running apps (2026-03-24) and the s
 Cognition's "Multi-agents: what's actually working" (2026-04-22); LangChain on when to build multi-agent systems
 (2025-06-16); the Claude Code agent-teams docs (3-5 teammates to start, one owner per file).
 
+## Done contract and strictness levels (v1.0.55)
+
+### Done contract: agree what "done" means before the work starts
+
+Before any lead starts, the read-only reviewer writes down what "done" means for this run and how each point is checked,
+so the leads build against the same list the reviewer later judges against.
+
+1. `node .harness/visible.mjs contract <RUN_ID> --prompt` prints the reviewer's prompt (the goal, the acceptance criteria,
+   the files allowed, and in simple mode the current plan step's "you will see"). Start the read-only `reviewer` with it.
+2. Save its JSON reply: `node .harness/visible.mjs contract <RUN_ID> --file <reply.json>`. It holds 2 to 8 criteria, each one
+   observable result with how it is checked: `test`, `command`, `look` (a person looks) or `review` (the reviewer reads the
+   change), and a `plain` sentence: what a person will see when it is done. A malformed or injected reply is refused.
+3. `assign` puts the contract into every lead's prompt; it cannot change once the leads started.
+4. After PASSED, the report lists the contract (in plain words with `--plain`), the run needs the reviewer judge even
+   for a docs-only change, and the verdict must answer every criterion: `"contract": [{"id":"C1","met":true,"evidence":"…"}]`.
+   A criterion that is not met blocks the run (REVIEW_BLOCKED) like any other finding.
+
+For people who do not code this matters most: they cannot read the diff, but they can read "you will be able to book a
+table for tomorrow" before the work starts, change it, and check it afterwards.
+
+### Strictness levels: relax the scaffolding, never the safety
+
+A harness encodes guesses about what a model cannot do yet. When a stronger model no longer needs a step, a project can
+relax it with `"strictness"` in `.harness/config.json` (the key is optional; without it the level is `standard`):
+
+| Level | Done contract | Brief | Reviewer judge |
+|---|---|---|---|
+| `light` | off | short (no file list or repo summary), no intake questions | as `review` in config.json says |
+| `standard` (default) | recommended before `assign` (a note when it is missing) | full | as `review` in config.json says; always when a contract exists |
+| `strict` | required: `assign` refuses without it, and `quick` is refused | full | every change, docs-only and test-only too |
+
+A run may ask for a stricter level (`brief --strictness strict`), never a looser one: only the owner changes the project's
+level. **Never relaxed, at any level:** the scope check and revert, the real check in `verify`, the charter's forbidden
+paths and tools, and the memory and secret safety gate.
+
+Source: Anthropic engineering, "Harness design for long-running application development" (2026-03-24): the generator and
+the evaluator negotiate a "sprint contract" before each piece of work, and every part of a harness is an assumption about
+what the model cannot do on its own, worth testing again as models improve.
+
 ## 4. What is NOT guaranteed (read this before trusting it with a real project)
 
 - **The judge and the injection scanner are AI- and pattern-based.** A judge can miss a bug and the scanner can miss a cleverly worded injection; the real check still decides PASSED, and the human still reviews the diff.

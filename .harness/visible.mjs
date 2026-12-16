@@ -9,10 +9,12 @@
  * that every changed file belongs to an assigned lead, reverts anything outside, runs the real check, and writes
  * the report for the human. The orchestrator and the agents only do the thinking and the work.
  *
- *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>] [--plain]
+ *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>] [--plain] [--strictness standard|strict]
  *   node .harness/visible.mjs brief  --next [--auto-session <id>] [--editor <name>]   take the highest-priority READY backlog item
  *   node .harness/visible.mjs quick  --goal "<small change>" --files "a,b" [--lead <id>] [--check "<cmd>"] [--editor <name>]
  *                                    brief + assign in ONE step for a small 1-3 file change (one lead; same scope, charter and verify rules)
+ *   node .harness/visible.mjs contract <run> --prompt [--plain]       the reviewer's prompt for the done contract (before assign)
+ *   node .harness/visible.mjs contract <run> ('<json>' | --file <reply.json> | --stdin)   save the done contract the reviewer wrote
  *   node .harness/visible.mjs assign <run> ('<delegation json>' | --file <plan.json> | --stdin) [--editor <name>]   validate delegation, print each agent's prompt
  *   node .harness/visible.mjs verify <run> [--reports '<json {lead: "one-line report"}>' | --reports-file <path> | --stdin] [--screenshot <png>[,<png>] --note "<what it shows>"]
  *   node .harness/visible.mjs judge  <run> --agent reviewer|security (--verdict '<json or report>' | --file <path> | --stdin)   LLM judge gate after PASSED
@@ -45,6 +47,8 @@ helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
+import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, CONTRACT_VERDICT_FORMAT } from './lib/contract.mjs';
+import { loadPlan, currentStep } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
 import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
@@ -174,6 +178,7 @@ function leadPrompt(run, lead, a, roles, skills) {
     `\n${UNTRUSTED_CONTENT_RULE}`,
     run.interfaceContract ? `\nShared interface contract (the other leads are building against exactly this, in parallel):\n${run.interfaceContract}` : '',
     run.acceptanceCriteria?.length ? `\nAcceptance criteria:\n${run.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
+    contractForLead(run.doneContract),
     `\nTask overall: ${run.goal}`,
     sk.length ? `\nMandatory skill rules for you (use only the skills listed here; run a skill's engine/*.mjs script only if your role may run node${runsNode(role) ? ', which yours may' : ', which yours may not: report that step for DEV_ENGINEER instead'}):\n${sk.map((s) => `### ${s.name}\n${s.body}`).join('\n\n')}` : '',
     memory ? `\nRules the user taught (follow them):\n${memory}` : '',
@@ -226,9 +231,10 @@ function reportText(run, v) {
   if (v.violations.length) L.push('', 'Violations (changes outside the assigned files):', ...v.violations.map((x) => `  ✖ ${x}`));
   if (v.reverted.length) L.push(`         The controller reverted ${v.reverted.length} out-of-scope change(s): ${v.reverted.join(', ')} (copies kept in ${revertedDirFor(run)}/)`);
   if (v.revertFailed?.length) L.push(`  ⚠ COULD NOT be reverted automatically (secrets are never copied): ${v.revertFailed.join(', ')} — check and restore them by hand before anything else.`);
-  if (v.status === 'PASSED' && run.reviewRequired) L.push('', 'JUDGE REQUIRED: this code change is not DONE until the reviewer judge approves it (it must also answer "Done vs Good": the original goal, and what is still weak or missing).',
+  if (v.status === 'PASSED' && run.reviewRequired) L.push('', `JUDGE REQUIRED: this ${run.strictness === 'strict' ? '' : 'code '}change is not DONE until the reviewer judge approves it (it must also answer "Done vs Good": the original goal, and what is still weak or missing${run.doneContract ? '; and say for every done-contract criterion whether it is met' : ''}).`,
     `  Start the read-only reviewer (and security when input, auth, files, network or secrets are touched), then: node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>`);
-  if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
+  if (v.status === 'PASSED' && run.doneContract?.criteria?.length) L.push('', ...formatContract(run.doneContract, { plain: run.plain, heading: run.plain ? 'What you should be able to see now (agreed before the work started; the reviewer checks each one):' : 'Done contract — the reviewer judges the run against each criterion (a passing check does not prove them by itself):' }));
+  else if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
   L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
   L.push('', `Cycle ${run.cycles}/${config.maxCycles ?? 3}.`);
   if (v.status === 'PASSED') L.push('', 'Next for you: review the changes (git diff) and commit them when you are happy. Cost: not measured in the editor workflow (see the agent panel for tokens).');
@@ -333,11 +339,12 @@ function brief() {
   // secrets (.env*) are compared by hash only: they are never copied into the baseline
   if (rollbackAvailable) for (const f of Object.keys(snap.map).filter((k) => !/^\.env/.test(k))) { const dest = path.join(ROOT, baseDirRel, f); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), dest); }
   const bugfix = Boolean(has('--bugfix') || item?.bugfix);
+  const strict = resolveStrictness(config, flag('--strictness'));
   const run = {
     id, status: 'BRIEFED', editor, createdAt: new Date().toISOString(), source: item ? 'backlog' : 'goal', backlogId: item?.id || null, autonomous: auto, autoSession: sid || null,
     ...(bugfix ? { bugfix: true } : {}),
     title: item?.title || String(goal).slice(0, 80), goal, userAllowed, acceptanceCriteria: item?.acceptanceCriteria || [], interfaceContract: item?.interfaceContract || '',
-    check, cycles: 0, assignAttempts: 0, assignments: [],
+    check, cycles: 0, assignAttempts: 0, assignments: [], strictness: strict.level,
     ...(fetchedSkills.lines.length ? { skillsFetched: fetchedSkills.lines } : {}), ...(fetchedSkills.failed ? { skillsFetchFailed: fetchedSkills.failed } : {}),
     charter: { allowedPaths: charter.allowedPaths, forbiddenPaths: charter.forbiddenPaths },
     orchestrator: orch.id, delegable: orch.canDelegateTo?.length ? orch.canDelegateTo : leads.map((l) => l.id),
@@ -346,7 +353,7 @@ function brief() {
   };
   saveRun(run);
   if (item) updateBacklogItem(item.id, { status: 'IN_PROGRESS', startedAt: new Date().toISOString(), visibleRun: id });
-  const compact = has('--compact');
+  const compact = has('--compact') || strict.rules.compactBrief;
   const listed = compact ? { files: [], hidden: 0 } : projectFileSummary(60);
   const memory = memoryContext(config, { query: { title: run.title, goal, files: userAllowed } });
   const repoMap = compact ? '' : buildRepoMap(ROOT, { maxChars: 1200 });
@@ -363,6 +370,8 @@ function brief() {
     const sub = suggestSubprojectChecks(ROOT);
     if (sub.length) console.log(`  Suggested check for this project's app folders (not used by itself; ask the human, then pass it with --check):\n    --check "${sub.map((x) => `cd ${x.dir} && ${x.cmd} && cd ..`).join(' && ').replace(/ && cd \.\.$/, '')}"\n    (${sub.map((x) => `${x.dir}/: ${x.source.replace(/^auto-detected from /, '')}`).join('; ')})`);
   }
+  console.log(`Strictness: ${strict.level} (${strict.source}): ${STRICTNESS_SUMMARY[strict.level]}. Never relaxed: scope, verify, charter, memory and secret safety.${strict.note ? `\n  ⚠ ${strict.note}` : ''}`);
+  if (strict.rules.contract !== 'off') console.log(`Done contract (${strict.rules.contract === 'required' ? 'REQUIRED before assign' : 'recommended before assign'}): start the read-only reviewer with the prompt from node .harness/visible.mjs contract ${id} --prompt (add --plain for a person who does not code), then save its JSON reply: node .harness/visible.mjs contract ${id} --file <reply.json>. The leads build against it and the reviewer judges against it.`);
   if (check.real && !BROWSER_CHECK.test(check.cmd) && Object.keys(snap.map).some((f) => isUiFile(f))) console.log('  ⚠ This project has UI files but the check never opens a browser: a page with a broken script or layout can still pass. If this task changes UI, tell the human and suggest a browser smoke test; the report will ask for a visual review.');
   console.log('\nTeam — delegate ONLY to these named agents, each at most once (their scope is enforced):');
   for (const l of run.leads) console.log(`  - ${l.id} (${l.role}) may own: ${l.scope.join(', ')}`);
@@ -382,7 +391,7 @@ function brief() {
     console.log("\nBugfix workflow (Red-Green option): assign lead-qa and lead-dev in ONE assign call (run lead-qa first [Red] to confirm the bug test fails, then run lead-dev [Green] before verify) — or run two separate brief runs — and require Symptom / Root Cause / Blast Radius in lead-dev's report.");
   }
   if (compact) { if (memory) console.log(`\nRules the user taught:\n${memory}`); return run; }
-  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n     On Windows PowerShell (it strips JSON quotes): save the JSON as .harness/visible/${id}/plan.json and add --file .harness/visible/${id}/plan.json (or pipe it with --stdin).\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<their one-line report>"}'   (or --reports-file .harness/visible/${id}/reports.json / --stdin; add --screenshot <png> --note "…" when UI changed)\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
+  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n${strict.rules.contract !== 'off' ? `  0. Agree the done contract with the read-only reviewer first (see "Done contract" above)${strict.rules.contract === 'required' ? '; assign refuses without it' : ''}.\n` : ''}  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n     On Windows PowerShell (it strips JSON quotes): save the JSON as .harness/visible/${id}/plan.json and add --file .harness/visible/${id}/plan.json (or pipe it with --stdin).\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<their one-line report>"}'   (or --reports-file .harness/visible/${id}/reports.json / --stdin; add --screenshot <png> --note "…" when UI changed)\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
   if (memory) console.log(`\nRules the user taught:\n${memory}`);
   if (repoMap) console.log(`\nRepo summary:\n${repoMap}`);
   console.log(`\nProject files (first ${listed.files.length}${listed.hidden ? `; ${listed.hidden} image/media/archive file(s) not listed` : ''}):\n${listed.files.join('\n') || '(empty project)'}`);
@@ -408,6 +417,7 @@ function projectFileSummary(max = 60) {
 function quick() {
   const goal = String(flag('--goal') || '').trim();
   const rawFiles = flag('--files');
+  if (resolveStrictness(config, flag('--strictness')).rules.contract === 'required') die('quick skips the done contract, and this project is at strictness strict (config.json "strictness"). Use brief, then contract, then assign.');
   if (!goal || !rawFiles) die('Usage: node .harness/visible.mjs quick --goal "<small change>" --files "path/a,path/b" [--lead <id>] [--check "<cmd>"] [--editor <name>] [--bugfix]\nFor bigger work (several leads, a contract), use brief + assign.');
   const files = [];
   for (const part of rawFiles.split(',').map((x) => x.trim()).filter(Boolean)) {
@@ -441,11 +451,46 @@ function quick() {
   console.log(`QUICK RUN READY: ${id}. When ${leadId} has reported: node .harness/visible.mjs verify ${id} --reports '{"${leadId}":"<one-line report>"}'   (PowerShell: save it as .harness/visible/${id}/reports.json and use --reports-file .harness/visible/${id}/reports.json)`);
 }
 
+/** The current PLAN.md step's "you will see" part (simple mode), or ''. */
+function planStepSee() {
+  try { const st = currentStep(loadPlan()); const m = st && String(st.title).match(/ — you will see: (.+)$/); return m ? m[1] : ''; } catch { return ''; }
+}
+
+/**
+ * Done contract: before any lead starts, the read-only reviewer agrees what "done" means and how each point is checked.
+ *   contract <run> --prompt [--plain]   print the reviewer's prompt
+ *   contract <run> '<json>' | --file <reply.json> | --stdin   save the reviewer's reply (only before assign)
+ */
+function contract() {
+  const id = positional[0];
+  const run = loadRun(id);
+  const plain = has('--plain') || Boolean(run.plain);
+  if (has('--prompt')) {
+    console.log(contractPrompt(run, { plain, language: plain ? (readMe()?.fields || []).find((f) => f.key === 'language')?.value || '' : '', planStep: planStepSee() }));
+    return;
+  }
+  if (run.status !== 'BRIEFED') die(`Run ${id} is ${run.status}: the done contract is agreed before the leads start (before assign). For a new contract, roll back and brief again.`);
+  if (strictnessRules(run.strictness).contract === 'off') die(`Run ${id} is at strictness light, which has no done contract. The owner changes "strictness" in .harness/config.json, or brief again with --strictness standard.`);
+  const { raw } = readInput({ inline: positional[1], fileFlags: ['--file'], stdin: has('--stdin'), what: 'done contract JSON', fallbackStdin: true });
+  let parsed;
+  try { parsed = parseContract(raw); } catch (e) { die(`REJECTED: ${e.message}\nAsk the reviewer for the format printed by: node .harness/visible.mjs contract ${id} --prompt`); }
+  run.doneContract = { at: new Date().toISOString(), criteria: parsed.criteria };
+  if (plain) run.plain = true;
+  saveRun(run);
+  console.log(`DONE CONTRACT saved for run ${id} (${parsed.criteria.length} criteria):`);
+  console.log(formatContract(run.doneContract, { heading: '' }).filter(Boolean).join('\n'));
+  if (plain) console.log(`\nIn plain words, for the person:\n${formatContract(run.doneContract, { plain: true, heading: '' }).filter(Boolean).join('\n')}\n(Tell the person this list in their own language; they can change it before the work starts.)`);
+  for (const w of parsed.warnings) console.log(`  ⚠ ${w}`);
+  console.log(`\nNext: node .harness/visible.mjs assign ${id} '<delegation json>' (each lead's prompt now carries this contract).`);
+}
+
 function assign() {
   const id = positional[0];
   const run = loadRun(id);
   if (!['BRIEFED', 'DELEGATED'].includes(run.status)) die(`Run ${id} is ${run.status}; it cannot be (re)assigned.`);
   const { roles, leads, skills } = teamOrDie();
+  const contractRule = strictnessRules(run.strictness).contract;
+  if (run.status === 'BRIEFED' && contractRule === 'required' && !run.doneContract) die(`REJECTED (not counted as an attempt): run ${id} is at strictness strict, so the done contract comes first.\n  1. Start the read-only reviewer with: node .harness/visible.mjs contract ${id} --prompt\n  2. Save its reply: node .harness/visible.mjs contract ${id} --file <reply.json>\nNothing was started.`, 1);
   const { raw } = readInput({ inline: positional[1], fileFlags: ['--file'], stdin: has('--stdin'), what: 'delegation JSON', fallbackStdin: true });
   let plan;
   try { plan = parseJsonText(raw, 'delegation', `node .harness/visible.mjs assign ${id}`, `.harness/visible/${id}/plan.json`); } catch (e) {
@@ -506,6 +551,7 @@ function assign() {
   saveRun(run);
   const short = (g) => { const t = String(g || '').replace(/\s+/g, ' ').trim(); return t.length > 40 ? `${t.slice(0, 37)}…` : t; };
   console.log(`DELEGATION OK for run ${id}: ${run.assignments.map((a) => `${a.lead}${a.goal ? ` · ${short(a.goal)}` : ''} → ${a.files.join(', ')}`).join('  |  ')}\n`);
+  if (contractRule === 'recommended' && !run.doneContract) console.log(`Note: no done contract for this run (recommended): the reviewer will judge without an agreed list. Next time: node .harness/visible.mjs contract <RUN_ID> --prompt before assign.\n`);
   console.log(`Start these ${run.assignments.length} agent(s) NOW, all in ONE message (Agent tool, parallel). Use exactly these prompts:\n`);
   for (const a of run.assignments) {
     const lead = leads.find((l) => l.id === a.lead);
@@ -660,7 +706,9 @@ function verify() {
   }));
   // LLM judge gate: a passing code change is not DONE until the reviewer judge approves it (config.review)
   const policy = reviewPolicy(config);
-  const needJudge = passed && policy.required && d.all.some((f) => !violating.includes(f) && isReviewableFile(f));
+  // strict: every change is judged (docs-only and test-only too); a done contract is always judged against (the reviewer agreed to it)
+  const judgeAll = strictnessRules(run.strictness).judgeEveryChange || Boolean(run.doneContract);
+  const needJudge = passed && (policy.required || judgeAll) && d.all.some((f) => !violating.includes(f) && (judgeAll || isReviewableFile(f)));
   delete run.reviews; fs.rmSync(path.join(runDir(run.id), 'judge.md'), { force: true });
   run.reviewRequired = needJudge;
   // Visual gate: a passing check cannot show that changed UI looks right. Until a human confirms it, or a screenshot is attached
@@ -830,10 +878,16 @@ function judge() {
   if (given('--file')) raw = readInput({ fileFlags: ['--file'], what: 'judge verdict' }).raw;
   if (raw === '-' || has('--stdin')) raw = readInput({ inline: '-', what: 'judge verdict' }).raw;
   if (!raw) die(`Give the judge's verdict with --verdict '<json or full report>', --file <path> or --stdin (pipe it).\n${JUDGE_FORMAT}`);
-  const { verdict, errors } = parseJudgeVerdict(raw, { agent });
-  if (!verdict) die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}`);
+  const parsedVerdict = parseJudgeVerdict(raw, { agent });
+  const { verdict } = parsedVerdict;
+  const errors = [...parsedVerdict.errors];
+  const contractCheck = agent === 'reviewer' && verdict ? checkContractAnswer(run.doneContract, verdict.contract) : { errors: [], unmet: [], items: [] };
+  if (contractCheck.errors.length) { errors.push(...contractCheck.errors); die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}\n${CONTRACT_VERDICT_FORMAT}`); }
+  if (!verdict) die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}${run.doneContract && agent === 'reviewer' ? `\n${CONTRACT_VERDICT_FORMAT}` : ''}`);
   const minScore = Number.isInteger(config.review?.minScore) ? config.review.minScore : JUDGE_DEFAULT_MIN_SCORE;
   const decision = decideJudge(verdict, { minScore, ui: Boolean(run.uiChanged), agent });
+  if (contractCheck.unmet.length) { decision.reasons.push(`done contract not met: ${contractCheck.unmet.join(', ')}`); decision.approved = false; }
+  if (contractCheck.items.length) verdict.contract = contractCheck.items; else delete verdict.contract;
   run.reviews = { ...(run.reviews || {}), [agent]: { at: new Date().toISOString(), ...verdict, approved: decision.approved, reasons: decision.reasons } };
   const blockedBy = Object.entries(run.reviews).filter(([, r]) => !r.approved).map(([a]) => a);
   run.status = blockedBy.length ? 'REVIEW_BLOCKED' : 'PASSED';
@@ -1065,6 +1119,7 @@ function status() {
 switch (cmd) {
   case 'brief': brief(); break;
   case 'quick': quick(); break;
+  case 'contract': contract(); break;
   case 'assign': assign(); break;
   case 'verify': verify(); break;
   case 'judge': judge(); break;
@@ -1074,5 +1129,5 @@ switch (cmd) {
   case 'propose': propose(); break;
   case 'report': { const f = path.join(runDir(positional[0] || ''), 'report.md'); if (!fs.existsSync(f)) die(`No report for run ${positional[0] || '(none)'} yet (verify it first).`); console.log(fs.readFileSync(f, 'utf8')); const j = path.join(runDir(positional[0]), 'judge.md'); if (fs.existsSync(j)) console.log(fs.readFileSync(j, 'utf8')); break; }
   case 'status': status(); break;
-  default: die(`Unknown command "${cmd}". Use: brief | quick | assign | verify | judge | visual | handoff | rollback | propose | status | report`);
+  default: die(`Unknown command "${cmd}". Use: brief | quick | contract | assign | verify | judge | visual | handoff | rollback | propose | status | report`);
 }
