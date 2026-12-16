@@ -31,6 +31,7 @@ export const stamp = (d = new Date()) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
+const utcOffset = (d = new Date()) => { const m = -d.getTimezoneOffset(); const a = Math.abs(m); return `UTC${m < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
 const num = (id) => Number(String(id || '').slice(1)) || 0;
 const read = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n'); } catch { return null; } };
 const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); };
@@ -328,7 +329,7 @@ export function writeHandoff({ from = detectSide(), to = null, next = '', note =
   const p = planSummary();
   const meta = { at: new Date().toISOString(), from: side, to: other, branch: g?.branch || null, head: g?.head || null, host: thisHost() };
   const nextText = clean(next, 600) || (p.current ? `Finish ${p.current.id} "${p.current.title}"${p.current.openFixes.length ? ` (open fixes: ${p.current.openFixes.map((f) => f.id).join(', ')})` : ''}.` : p.next ? `Start ${p.next.id} "${p.next.title}": node .harness/plan.mjs start` : '(not given: ask the user what is next)');
-  const L = ['# Handoff', '', `<!-- harness-handoff ${JSON.stringify(meta)} -->`, `Written ${stamp()} by the ${side} agent, for the ${other} agent. Replaced by the next handoff (git keeps the old ones).`, '', '## Where things are', ''];
+  const L = ['# Handoff', '', `<!-- harness-handoff ${JSON.stringify(meta)} -->`, `Written ${stamp()} (${utcOffset()}) by the ${side} agent, for the ${other} agent. Replaced by the next handoff (git keeps the old ones).`, '', '## Where things are', ''];
   if (g) {
     L.push(`- Branch: ${g.branch} at ${g.short}${g.upstream ? ` (${g.ahead ? `${g.ahead} commit(s) NOT pushed to ${g.upstream}` : `pushed to ${g.upstream}`}${g.behind ? `, ${g.behind} behind it` : ''})` : ' (no upstream: nothing is pushed)'}`);
     L.push(g.dirty.length ? `- Uncommitted changes (${g.dirty.length}), which the other side will NOT see until committed and pushed: ${g.dirty.slice(0, 12).join(', ')}${g.dirty.length > 12 ? ', …' : ''}` : '- Uncommitted changes: none');
