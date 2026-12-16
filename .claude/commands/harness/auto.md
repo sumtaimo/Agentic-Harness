@@ -12,6 +12,6 @@ Run the harness in **autonomous mode**, as the orchestrator, strictly inside `.h
    - **exit 3 (budget used):** stop and report.
    - **exit 4 (paused) or 2 (escalated):** stop and report exactly why; a human must decide.
 3. After each task passes (the controller said PASSED), go back to step 2 for the next READY task, until the budget (`maxAutoTasksPerRun`, or the number I gave) is used, nothing is READY, or anything fails. **Any failure stops autonomy**: do not start the next task.
-4. At the end, report to me in plain words: each task (title, which named agents worked on it, passed or not), the files changed, anything blocked, and the one next step you recommend. Never commit, push or merge for me.
+4. At the end, report to me in plain words: each task (title, which named agents worked on it, passed or not), the files changed, anything blocked, and the one next step you recommend, with one reason; for anything that needs my decision give the options with your pick first. Never commit, push or merge for me.
 
 $ARGUMENTS

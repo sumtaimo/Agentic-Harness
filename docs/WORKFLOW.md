@@ -239,6 +239,30 @@ shipped from the template, and outside every run's file scope so a `verify` neve
   `git pull` and `pickup`, which first checks that the handoff's commit is in its folder. Session start shows the plan and a
   handoff nobody picked up yet; `status` (and `status --json` → `plan`) too.
 
+## The orchestrator is also your advisor (v1.0.54)
+
+The orchestrator still plans, delegates and reports, but when a choice is yours it advises: 2 or 3 options, its pick
+first with one reason and what each costs, then it waits for your answer. It never acts on its own pick for a decision
+that is yours, and it checks technical facts itself instead of asking you.
+
+- **`brief` prints an `Advisor (team size)` pick**: the fewest leads that own the files you allowed (one is the normal
+  case), the QA lead then the DEV lead for a bug fix (Red, then Green), and a note when no lead owns a file.
+- **`verify` prints an `ADVISOR` block** when a choice is yours: a check that cannot fail, deleted or skipped tests, how to
+  open the visual gate, the same failure twice (re-plan instead of retrying), and a stopped run (smaller goal, fix by hand,
+  or drop it). Option 1 is the advisor's pick; nothing happens until you answer.
+- **Leads say what they assumed** in their report, because agents cannot see each other's work.
+- **Review findings are filtered** against your original instructions before they go back to a lead: a fresh reviewer
+  does not know everything you said, so a finding that contradicts your ask is dropped and you are told.
+- `/harness:feature` and `/harness:hunt` now give a pick (which steps or bugs first) and still let you choose.
+
+Why this shape, from published practice in 2025-2026: the orchestrator-worker pattern pays off for independent,
+parallel pieces and costs several times the tokens of one agent; parallel writers on shared code contradict each other,
+so writes stay one owner per file; read-only helpers and a fresh-context reviewer are the patterns that hold up best;
+and scaffolding should be removed when a stronger model no longer needs it. Sources: Anthropic's multi-agent research
+system (2025-06-13), harness design for long-running apps (2026-03-24) and the subagents guide (2026-04-07);
+Cognition's "Multi-agents: what's actually working" (2026-04-22); LangChain on when to build multi-agent systems
+(2025-06-16); the Claude Code agent-teams docs (3-5 teammates to start, one owner per file).
+
 ## 4. What is NOT guaranteed (read this before trusting it with a real project)
 
 - **The judge and the injection scanner are AI- and pattern-based.** A judge can miss a bug and the scanner can miss a cleverly worded injection; the real check still decides PASSED, and the human still reviews the diff.

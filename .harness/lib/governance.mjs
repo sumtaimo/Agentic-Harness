@@ -633,7 +633,7 @@ export function renderAgentFile(lead, role, team, config = (() => { try { return
     '- Follow the shared interface contract and acceptance criteria in your assignment exactly; other leads are building against them in parallel.',
     '- Never touch `.harness/`, `.claude/`, `.git/`, secrets or `.env*`. Never run git commands that change history or remotes, and never push.',
     ...(tools.includes('Bash') ? [`- You may check your work with \`npm test\`${runsNode(role) ? " or `node --test`, and run " + ENGINE_SCRIPTS : ''}. Do not run other commands.`] : ['- You have no shell. Work with the file tools only.']),
-    '- Finish with a short report (at most 5 lines): files changed, what you did, what you checked, anything unresolved. Do not claim you tested something you did not run.',
+    '- Finish with a short report (at most 5 lines): files changed, what you did, what you checked, anything you assumed that the orchestrator or another lead must know (other agents cannot see your work), anything unresolved. Do not claim you tested something you did not run.',
     ''
   ].join('\n');
 }

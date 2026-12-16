@@ -10,3 +10,6 @@ Ideas for later. They are not in the plan until someone moves one: `node .harnes
 - [ ] R4 (2026-12-16) Controller-First gate path checks are case-sensitive (matters on Windows and macOS)
 - [ ] R5 (2026-12-16) dirtyGitFiles paths are repo-root relative when the project is a subfolder of a bigger git repository
 - [ ] R6 (2026-12-16) Skill Foundry design-system skill: read docs/foundation/brand.md, product.md and docs/ux/ (Skill Foundry repo)
+- [ ] R7 (2026-12-16) Done contract: before leads start, the reviewer agrees the acceptance criteria and how each is checked (published sprint-contract pattern, 2026-03)
+- [ ] R8 (2026-12-16) Stronger-model advisor: a cheaper executor asks a stronger model only at hard decisions (published advisor strategy, 2026-04); needs config, so the owner decides
+- [ ] R9 (2026-12-16) Big changes only: reviewer lenses in parallel (security, performance, tests), each read-only, merged by the orchestrator

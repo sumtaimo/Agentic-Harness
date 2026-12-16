@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T06:01:18.475Z","from":"cloud","to":"local","branch":"lab","head":"77f57341db2c7552c9495f9ffeeeeaf52fbcf1ad","host":"vm"} -->
-Written 2026-12-16 06:01 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-16T06:45:45.559Z","from":"cloud","to":"local","branch":"lab","head":"55c776423d356ba110b143b067d9ecebb5107efb","host":"vm"} -->
+Written 2026-12-16 06:45 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 77f57341d (1 commit(s) NOT pushed to origin/lab)
-- Uncommitted changes: none
-- Plan: 3/4 step(s) done; next P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Branch: lab at 55c776423 (pushed to origin/lab)
+- Uncommitted changes (20), which the other side will NOT see until committed and pushed: claude/agents/lead-ba.md, .claude/agents/lead-dev.md, .claude/agents/lead-qa.md, .claude/agents/lead-ux.md, .claude/commands/harness/auto.md, .claude/commands/harness/feature.md, .claude/commands/harness/hunt.md, .claude/commands/harness/run.md, .harness/lib/governance.mjs, .harness/memory/PLAN.md, .harness/memory/ROADMAP.md, .harness/roles/po-architect.json, …
+- Plan: 4/5 step(s) done; next P4 "Owner: try plan.mjs and the advisor in a real project, then release 1.0.54 (version and CHANGELOG entries are on lab)"
 
 ## Next step
 
-Owner: try node .harness/plan.mjs in a real project, then release 1.0.53 (git push origin lab:release) when happy
+Owner: try the advisor (brief pick, verify ADVISOR block) and plan.mjs in a real project, then release 1.0.54 with git push origin lab:release
 
 ## Notes from the last agent
 
-1.0.53 version and CHANGELOG entry are on lab (owner approved them 2026-12-16). npm test 262 + 20 pass, npm run audit 27/27. release is untouched; ideas left in ROADMAP.md.
+Roles kept at 8 after research; open owner question: make BA and UX optional in new installs
 
 ## Who does what
 

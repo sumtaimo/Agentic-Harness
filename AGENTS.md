@@ -191,6 +191,7 @@ Check it is ready: `node .harness/doctor.mjs` · current state: `node .harness/s
 Workflow: **human → controller → you (orchestrator) → named agents → controller verify → report to the human.**
 The user types `/harness:run <goal>` (or `/harness:auto` for the READY backlog); those commands contain the exact steps.
 The rules, in short (the controller enforces them; do not try to get around them):
+**You are also the human's advisor.** When a choice is theirs (scope, a trade-off, keep or retry, roll back, a visual review, anything that costs money or quota), give 2-3 options with your pick first, one reason and the cost of each, then wait for their answer; never act on your own pick for their decision. Pass on the controller's `ADVISOR` block (decisions after `verify`) and its `Advisor (team size)` pick (in `brief`) in plain words. Right-size: the fewest leads that own the files (one is normal); parallel leads only for independent pieces with disjoint files; investigate read-only first.
 0. For feature or UI/UX work (skip without a word on bugfixes/chores): read relevant `docs/foundation/` files (`product.md` + `brand.md` for UI/UX; `product.md` + `domain.md` for features), ask at most 3 skippable questions for blanks still marked `(fill me)`, and pass existing foundation files to leads by reference ("First read …") — never paste whole files.
 1. `node .harness/visible.mjs brief …` first: it gives you the task, the check, the team and each lead's scope.
 <!-- docs-drift:ignore -->
@@ -205,7 +206,7 @@ The rules, in short (the controller enforces them; do not try to get around them
 4. When they report, run `visible.mjs verify <run> --reports '{…}'`. The controller reverts every change outside the assignments, runs the
    real check and writes the report. Send failures back to the responsible lead (3 cycles at most).
 4b. **Judge & visual gate (after PASSED when code/UI changed):** run read-only `reviewer` (`Done vs Good`: `intentFit`, `states`, `craft`, `doneVsGood`) and record its JSON verdict via `node .harness/visible.mjs judge <run> --agent reviewer --file <report>` (plus `security` when input/auth/files/network/secrets/deps are touched). When UI changed (`NEEDS A VISUAL REVIEW`), either attach post-change screenshots via `visible.mjs visual attach <run> --screenshot … --note "…"` and pass them to `reviewer`, OR have the human confirm (`visible.mjs visual confirm <run> --by "<name>"` — guarded by Claude Code's `ask` rule, or by an interactive terminal `[y/N]` prompt in other editors so an AI orchestrator cannot self-approve).
-5. **Report to the human in plain words**: which named agent did what, whether the controller said PASSED, any `Done vs Good` / visual status, and what needs their decision.
+5. **Report to the human in plain words**: which named agent did what, whether the controller said PASSED, any `Done vs Good` / visual status, what needs their decision (options, your pick first) and the one next step you recommend. Before sending reviewer findings back to a lead, drop any that contradict the human's original instructions and say so.
    Never say it passed unless the controller said PASSED. Never commit, push or merge. Never edit `.harness/` or `.claude/`.
 Details and limits: `docs/WORKFLOW.md`. The named agents are generated from `.harness/team.json` (`node .harness/team.mjs sync-agents`).
 

@@ -10,6 +10,24 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.54 — 2026-12-16
+
+- **The orchestrator is also your advisor.** When a choice is yours it gives 2-3 options with its pick first, one reason
+  and the cost of each, then waits; it never acts on its own pick for your decision. `visible.mjs brief` prints an
+  `Advisor (team size)` pick (the fewest leads that own the files; the QA lead then the DEV lead for a bug fix), and
+  `visible.mjs verify` prints an `ADVISOR` block for real choices: a check that cannot fail, deleted or skipped tests,
+  how to open the visual gate, the same failure twice (re-plan), and a stopped run.
+- **Sub-agents, tuned to current practice.** Leads now report what they assumed (agents cannot see each other's work);
+  review findings that contradict your original instructions are dropped before they go back to a lead, and you are
+  told; `/harness:feature` and `/harness:hunt` give a pick and still let you choose. No role was added or removed. The
+  reasons and sources are in `docs/WORKFLOW.md`, "The orchestrator is also your advisor".
+- **Upgrade.** Rerun the installer: it updates the core and the slash commands. If you changed `team.json`, run
+  `node .harness/team.mjs sync-agents` so the named agents get the new report line. No configuration, permission or
+  hook change.
+
+**សង្ខេបជាភាសាខ្មែរ** — Orchestrator ឥឡូវជាអ្នកប្រឹក្សា៖ ផ្ដល់ជម្រើស ២-៣ ដែលវាជ្រើសនៅមុនគេ ជាមួយហេតុផល ហើយរង់ចាំអ្នកសម្រេច។
+`brief` ណែនាំចំនួន lead តិចបំផុត ហើយ `verify` បង្ហាញប្លុក `ADVISOR` សម្រាប់ការសម្រេចចិត្តរបស់អ្នក។ មិនបានបន្ថែម ឬលុប role ទេ។
+
 ## 1.0.53 — 2026-12-16
 
 - **Work a plan in order, without losing what you say mid-step.** New `node .harness/plan.mjs` keeps three Markdown

@@ -8162,6 +8162,42 @@ await test('plan files belong to their folder: install never copies the template
   assert(r.status === 0 && ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md'].every((f) => !fs.existsSync(path.join(tpl, '.harness', 'memory', f))), '--reset removes the owner\'s plan files: ' + r.stdout);
 });
 
+await test('advisor: brief picks the fewest owning leads (Red-Green for a bug fix), verify lists owner decisions with the pick first, and only real choices', async () => {
+  const { adviseTeam, adviseAfterVerify, formatAdvice } = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'advisor.mjs')).href);
+  const team = json(path.join(REPO, '.harness', 'team.json'));
+  const leads = team.members.filter((m) => m.level === 'lead');
+  let a = adviseTeam({ files: ['src/app.js'], leads });
+  assert(a.pick.join() === 'lead-dev', 'one src file -> lead-dev only: ' + a.pick);
+  a = adviseTeam({ files: ['src/'], leads });
+  assert(a.pick.join() === 'lead-dev', 'the src folder belongs to lead-dev alone: ' + a.pick);
+  a = adviseTeam({ files: ['src/app.js', 'src/app.test.js', 'src/app.css'], leads });
+  assert(['lead-dev', 'lead-qa', 'lead-ux'].every((id) => a.pick.includes(id)) && a.pick.length === 3, 'file-type scopes win: ' + a.pick);
+  a = adviseTeam({ files: [], leads, bugfix: true });
+  assert(a.pick.join() === 'lead-qa,lead-dev' && /Red/.test(a.lines[0]), 'bug fix -> qa then dev: ' + a.pick);
+  a = adviseTeam({ files: ['scripts/x.sh'], leads });
+  assert(!a.pick.length && a.lines.some((l) => /No lead owns scripts\/x\.sh/.test(l)) && /ONE lead/.test(a.lines[0]), 'unowned file is named: ' + a.lines.join(' | '));
+  const run = { id: 'V-1', cycles: 3, check: { real: true }, visualRequired: true };
+  assert(!adviseAfterVerify(run, { status: 'PASSED' }).length && !formatAdvice([]).length, 'a clean pass asks nothing');
+  assert(!adviseAfterVerify(run, { status: 'FAILED', diagnosis: { repeat: false } }).length, 'a first failure is the orchestrator\'s retry, not an owner decision');
+  let d = adviseAfterVerify({ ...run, check: { real: false } }, { status: 'PASSED', testsDeleted: ['t/a.test.js'], skipped: 2, uiFiles: ['src/a.css'] });
+  assert(d.length === 4, 'no real check, deleted tests, skipped tests and the visual gate: ' + d.map((x) => x.question).join(' | '));
+  d = adviseAfterVerify(run, { status: 'FAILED', diagnosis: { repeat: true } });
+  assert(d.length === 1 && /Re-plan/.test(d[0].options[0]) && /rollback V-1/.test(d[0].options[0]), 'repeat failure -> re-plan first');
+  d = adviseAfterVerify(run, { status: 'HALTED_HITL_REQUIRED', autoRolledBack: true });
+  assert(/already restored/.test(d[0].options[0]) && d[0].options.length === 3, 'stopped run after auto rollback');
+  const text = formatAdvice(d).join('\n');
+  assert(/ADVISOR/.test(text) && /1\. .*← my pick/.test(text) && !/2\. .*← my pick/.test(text) && /Why: /.test(text), 'rendered with the pick on option 1 only:\n' + text);
+});
+
+await test('advisor in the controller: brief prints the team-size pick for the allowed files', () => {
+  const dir = sandbox();
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'export const a = 1;\n');
+  const r = node(dir, ['.harness/visible.mjs', 'brief', '--goal', 'change a', '--files', 'src/a.js', '--check', 'node -e "process.exit(0)"', '--compact']);
+  assert(r.status === 0, 'brief: ' + r.stderr);
+  assert(/Advisor \(team size/.test(r.stdout) && /My pick: 1 lead \(lead-dev\)/.test(r.stdout), 'team-size pick in brief:\n' + r.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
