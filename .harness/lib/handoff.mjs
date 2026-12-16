@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { ROOT, HARNESS_DIR, atomicWriteJson, readJsonSafe, listProjectFiles, engineUsable, ROUTABLE_ENGINES, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis } from './common.mjs';
+import { ROOT, HARNESS_DIR, atomicWriteJson, readJsonSafe, listProjectFiles, isSameDir, engineUsable, ROUTABLE_ENGINES, clipErrorTrace, diagnoseVerifyFailure, formatDiagnosis } from './common.mjs';
 import { matchesAny, leadOwns } from './governance.mjs';
 
 export const VISIBLE_DIR = path.join(HARNESS_DIR, 'visible');
@@ -149,8 +149,8 @@ export function gitScopedSnapshotUsable(root = ROOT) {
   try {
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
     if (top.status !== 0 || !top.stdout.trim()) return false;
-    const same = (a, b) => { const n = (p) => fs.realpathSync(p).replace(/\\/g, '/').replace(/\/+$/, ''); const x = n(a); const y = n(b); return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y; };
-    if (!same(top.stdout.trim(), root)) return false;
+    // Git expands Windows 8.3 names even when Node started in a short TEMP path.
+    if (!isSameDir(top.stdout.trim(), root)) return false;
     return spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, stdio: 'ignore', timeout: 5000 }).status === 0;
   } catch { return false; }
 }
