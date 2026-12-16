@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T06:46:17.237Z","from":"cloud","to":"local","branch":"lab","head":"c7b42d1d0bcc9b1267b7bc1d1a071ef465a85bb0","host":"vm"} -->
-Written 2026-12-16 06:46 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-16T07:25:42.107Z","from":"cloud","to":"local","branch":"lab","head":"819a6c5b0a378eda34a6cb38c3921924f158c76f","host":"vm"} -->
+Written 2026-12-16 07:25 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at c7b42d1d0 (2 commit(s) NOT pushed to origin/lab)
+- Branch: lab at 819a6c5b0 (2 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
-- Plan: 4/5 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Plan: 7/8 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: lab is now 1.0.54 (advisor). Release 1.0.53 from your own checked commit, or release 1.0.54 after trying the advisor (brief pick, verify ADVISOR block) in a real project
+Owner: try lab 1.0.54 in a real project (say a goal in plain words, or /harness <goal>, /harness:simple), then release with git push origin lab:release
 
 ## Notes from the last agent
 
-Roles kept at 8 after research; open owner question: make BA and UX optional in new installs
+Roles kept at 8; simple mode, /harness one command and auto flow picking are on lab
 
 ## Who does what
 
