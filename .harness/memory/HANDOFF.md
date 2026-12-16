@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T07:25:42.107Z","from":"cloud","to":"local","branch":"lab","head":"819a6c5b0a378eda34a6cb38c3921924f158c76f","host":"vm"} -->
-Written 2026-12-16 07:25 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-16T08:29:39.290Z","from":"cloud","to":"local","branch":"lab","head":"8a48ee8c2b09db4d719e5d423d96be907710a7de","host":"vm"} -->
+Written 2026-12-16 08:29 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 819a6c5b0 (2 commit(s) NOT pushed to origin/lab)
+- Branch: lab at 8a48ee8c2 (no upstream: nothing is pushed)
 - Uncommitted changes: none
-- Plan: 7/8 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Plan: 11/12 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: try lab 1.0.54 in a real project (say a goal in plain words, or /harness <goal>, /harness:simple), then release with git push origin lab:release
+Owner: try lab 1.0.55 in a real project (for example d:\drm: a done contract with contract --prompt, and strictness in config.json if wanted), then release with git push origin lab:release
 
 ## Notes from the last agent
 
-Roles kept at 8; simple mode, /harness one command and auto flow picking are on lab
+R4, R5, R7, R1 done on lab; strictness is an optional config.json key (not added to the shipped config)
 
 ## Who does what
 
