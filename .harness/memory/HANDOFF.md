@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-20T10:47:03.863Z","from":"cloud","to":"local","branch":"lab","head":"9fe9c5615c9de00f2b2f58e6012582a246453991","host":"vm"} -->
-Written 2026-12-20 10:47 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-20T11:19:21.384Z","from":"cloud","to":"local","branch":"lab","head":"de9142b7d91d9d3b0a3a50685383194aaaa059a6","host":"vm"} -->
+Written 2026-12-20 11:19 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 9fe9c5615 (pushed to origin/lab)
-- Uncommitted changes (2), which the other side will NOT see until committed and pushed: harness/memory/PLAN.md, .harness/memory/ROADMAP.md
-- Plan: 16/17 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Branch: lab at de9142b7d (1 commit(s) NOT pushed to origin/lab)
+- Uncommitted changes: none
+- Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try lab 1.0.56 in a real project (check that AGENTS.md was updated to the short map, or that .harness/AGENTS.new.md was written if yours was edited), then release with git push origin lab:release
+Owner: try lab (1.0.56) in a real project, then git push origin lab:release. Optional: in Skill-Foundry apply patches-2026-12-20/skill-foundry/0001 (design-system 1.2.2, R6), record it fresh with node src/factory/live-evals.mjs design-system --run and the tokens-then-polish recipe, then push master.
 
 ## Notes from the last agent
 
-1.0.56 on lab: review lenses (R9), Antigravity plan reminder (R2), first-install fixes, loop check, brief --check-first, leads told how they are judged, short AGENTS.md + .harness/GUIDE.md with install-time update. No config.json or charter.md change. Held: R8 (config), R3/R6 (Skill Foundry repo).
+1.0.56 complete on lab: lenses, Antigravity reminder, loop check, --check-first, short AGENTS.md, R3 skill list cache, R8 advisor (config.advisor off by default). Tests 281+20, audit 27. R6 not pushed: Skill-Foundry gates need a fresh live recording that cannot be made from the cloud.
 
 ## Who does what
 
