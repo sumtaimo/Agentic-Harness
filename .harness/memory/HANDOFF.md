@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-16T08:29:39.290Z","from":"cloud","to":"local","branch":"lab","head":"8a48ee8c2b09db4d719e5d423d96be907710a7de","host":"vm"} -->
-Written 2026-12-16 08:29 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-20T10:17:38.221Z","from":"cloud","to":"local","branch":"lab","head":"f8f0d2cffbf40aeaeb5a1b051f5e6a7373c268c5","host":"vm"} -->
+Written 2026-12-20 10:17 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 8a48ee8c2 (no upstream: nothing is pushed)
+- Branch: lab at f8f0d2cff (pushed to origin/lab)
 - Uncommitted changes: none
-- Plan: 11/12 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Plan: 15/16 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: try lab 1.0.55 in a real project (for example d:\drm: a done contract with contract --prompt, and strictness in config.json if wanted), then release with git push origin lab:release
+Owner: answer whether to shorten AGENTS.md (R10); try lab 1.0.56 in a real project, then release with git push origin lab:release
 
 ## Notes from the last agent
 
-R4, R5, R7, R1 done on lab; strictness is an optional config.json key (not added to the shipped config)
+1.0.56 on lab: review lenses (R9), Antigravity PreInvocation plan reminder (R2), first-install fixes, loop check, brief --check-first, leads told how they are judged. No config.json or charter.md change. Held: R8 (config), R3/R6 (Skill Foundry repo), R10 (owner's yes).
 
 ## Who does what
 
