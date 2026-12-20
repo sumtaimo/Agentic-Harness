@@ -10,6 +10,33 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.56 — 2026-12-20
+
+- **Review lenses for big changes.** When a passing change touches 6 or more code files (docs and tests are not
+  counted; `config.review.lensMinFiles` changes the number), the report adds **BIG CHANGE — REVIEW LENSES**: the
+  orchestrator starts the same read-only reviewer again, in parallel, once per lens (`tests`: would a test fail if the
+  change broke; `performance`: work that grows with the data), and records each with
+  `visible.mjs judge <run> --lens <name> --file <report>`. No new role or agent. Recommended under `standard`, required
+  under `strict`, skipped under `light`; a lens that blocks makes the run `REVIEW_BLOCKED` like any judge, and the Stop
+  gate names a missing required lens.
+- **Ready-made judge prompts.** `visible.mjs judge <run> --prompt` prints the reviewer's prompt (the goal, the changed
+  files, the done contract, the verdict format); `--agent security` and `--lens <name>` print theirs. Every editor asks
+  the reviewer the same way.
+- **Plan reminder in Antigravity.** Antigravity has no prompt-submit hook, so `.agents/hooks.json` now runs
+  `plan.mjs hook --agy` on `PreInvocation`: the current plan step is reminded once per new message (Antigravity's
+  `injectSteps`) and the model calls after it stay quiet.
+- **A smoother first install.** The installer's next steps are three short ones and lead with `/harness <what you want>`
+  and `/harness:simple`. Briefs, planner prompts and the repo summary no longer list the harness's own installed files
+  (named agents, harness commands, hook and rule pointers), which filled a small project's file list right after
+  install; snapshots and scope checks still see every file. `doctor` now says "no commit yet" for a fresh `git init`
+  instead of "not a git repository", and `team.mjs show` no longer names another AI tool's models before you allow one.
+- **Upgrade.** Rerun the installer: it updates the harness entry in `.agents/hooks.json` (your own hooks there are kept).
+  No configuration or permission change.
+
+**សង្ខេបជាភាសាខ្មែរ** — ការផ្លាស់ប្តូរធំ (ឯកសារកូដ ៦ ឬច្រើន)៖ reviewer អានម្តងទៀតតាម "lens" ពីរស្របគ្នា (tests និង performance)
+ណែនាំក្នុង standard តម្រូវក្នុង strict។ `judge --prompt` ផ្តល់ prompt ស្រាប់សម្រាប់ reviewer។ Antigravity រំលឹកជំហានផែនការម្តងក្នុងមួយសារថ្មី។
+ការដំឡើងថ្មីស្រួលជាង៖ ជំហានបន្ទាប់ខ្លី ចាប់ផ្តើមដោយ `/harness`, prompt លែងរាយឯកសាររបស់ harness ខ្លួនឯង, doctor និង team show ប្រាប់ត្រឹមត្រូវ។
+
 ## 1.0.55 — 2026-12-16
 
 - **Done contract.** Before any lead starts, the read-only reviewer agrees what "done" means and how each point is
