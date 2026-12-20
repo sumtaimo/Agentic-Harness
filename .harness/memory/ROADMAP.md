@@ -13,4 +13,4 @@ Ideas for later. They are not in the plan until someone moves one: `node .harnes
 - [x] R7 (2026-12-16) Done contract: before leads start, the reviewer agrees the acceptance criteria and how each is checked (published sprint-contract pattern, 2026-03) → P11
 - [ ] R8 (2026-12-16) Stronger-model advisor: a cheaper executor asks a stronger model only at hard decisions (published advisor strategy, 2026-04); needs config, so the owner decides
 - [x] R9 (2026-12-16) Big changes only: reviewer lenses in parallel (security, performance, tests), each read-only, merged by the orchestrator → P13
-- [ ] R10 (2026-12-20) Shorter AGENTS.md (a ~100-line map pointing to docs and commands), waits on the owner's yes
+- [x] R10 (2026-12-20) Shorter AGENTS.md (a ~100-line map pointing to docs and commands), waits on the owner's yes → P17

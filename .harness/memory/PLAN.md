@@ -21,6 +21,7 @@ Managed with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 â
 - [x] P14 Antigravity and other editors: a prompt-time plan reminder like the Claude Code UserPromptSubmit hook, once their hook events allow it
 - [x] P15 Fresh-install fixes: shorter next steps with /harness, no harness scaffolding in prompts and repo summary, doctor names a repository with no commit
 - [x] P16 Research round: loop check, brief --check-first, leads told how they are judged (from 2026 harness write-ups)
+- [x] P17 Shorter AGENTS.md (a ~100-line map pointing to docs and commands), waits on the owner's yes
 
 ## Inbox
 

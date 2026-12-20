@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-20T10:17:38.221Z","from":"cloud","to":"local","branch":"lab","head":"f8f0d2cffbf40aeaeb5a1b051f5e6a7373c268c5","host":"vm"} -->
-Written 2026-12-20 10:17 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-20T10:47:03.863Z","from":"cloud","to":"local","branch":"lab","head":"9fe9c5615c9de00f2b2f58e6012582a246453991","host":"vm"} -->
+Written 2026-12-20 10:47 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at f8f0d2cff (pushed to origin/lab)
-- Uncommitted changes: none
-- Plan: 15/16 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
+- Branch: lab at 9fe9c5615 (pushed to origin/lab)
+- Uncommitted changes (2), which the other side will NOT see until committed and pushed: harness/memory/PLAN.md, .harness/memory/ROADMAP.md
+- Plan: 16/17 step(s) done; now P4 "Owner: try plan.mjs in a real project, then release 1.0.53 (version and CHANGELOG entry are on lab)"
 
 ## Next step
 
-Owner: answer whether to shorten AGENTS.md (R10); try lab 1.0.56 in a real project, then release with git push origin lab:release
+Owner: try lab 1.0.56 in a real project (check that AGENTS.md was updated to the short map, or that .harness/AGENTS.new.md was written if yours was edited), then release with git push origin lab:release
 
 ## Notes from the last agent
 
-1.0.56 on lab: review lenses (R9), Antigravity PreInvocation plan reminder (R2), first-install fixes, loop check, brief --check-first, leads told how they are judged. No config.json or charter.md change. Held: R8 (config), R3/R6 (Skill Foundry repo), R10 (owner's yes).
+1.0.56 on lab: review lenses (R9), Antigravity plan reminder (R2), first-install fixes, loop check, brief --check-first, leads told how they are judged, short AGENTS.md + .harness/GUIDE.md with install-time update. No config.json or charter.md change. Held: R8 (config), R3/R6 (Skill Foundry repo).
 
 ## Who does what
 
