@@ -8518,6 +8518,56 @@ await test('team show before any AI tool is allowed: "auto" members say their mo
   assert(/plans on .*\[medium\]/.test(node(ok, ['.harness/team.mjs', 'show']).stdout), 'an allowed tool still shows its models');
 });
 
+await test('loop check: the 8th edit (then every 4th) to one file in an editor run since its last verify gets a non-blocking note to step back; Antigravity gets a plain allow; the installed .agents/hooks.json carries the plan reminder', () => {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-loop-'));
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: proj });
+  fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'loop', private: true, scripts: { test: PASS } }));
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'add', '-A'], { cwd: proj });
+  spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init'], { cwd: proj });
+  assert(node(REPO, ['install.mjs', proj, '--no-auto-assign', '--no-skills']).status === 0, 'install');
+  assert(JSON.stringify(json(path.join(proj, '.agents', 'hooks.json'))['agentic-harness'].PreInvocation).includes('plan.mjs hook --agy'), 'installed Antigravity hooks carry the plan reminder');
+  const id = runIdOf(vis(proj, 'brief', '--goal', 'g', '--files', 'src/a.js', '--check', PASS));
+  assert(vis(proj, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])).status === 0, 'assign');
+  const edit = () => spawnSync(process.execPath, ['.harness/hook-guard.mjs'], { cwd: proj, input: JSON.stringify({ tool_name: 'Edit', agent_name: 'lead-dev', tool_input: { file_path: path.join(proj, 'src/a.js') } }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: proj } });
+  const outs = Array.from({ length: 12 }, () => edit());
+  assert(outs.every((r) => r.status === 0), 'never blocks: ' + outs.map((r) => r.stderr).join('|'));
+  const noted = outs.map((r, i) => (r.stdout.trim() ? i + 1 : 0)).filter(Boolean);
+  assert(noted.join() === '8,12', `notes on edits ${noted.join()}`);
+  const ctx = JSON.parse(outs[7].stdout).hookSpecificOutput;
+  assert(ctx.hookEventName === 'PreToolUse' && /edit 8 to src\/a\.js/.test(ctx.additionalContext) && !('permissionDecision' in ctx), outs[7].stdout);
+  const agy = spawnSync(process.execPath, ['../.harness/hook-guard.mjs', '--agy'], { cwd: path.join(proj, '.agents'), input: JSON.stringify({ hookEventName: 'PreToolUse', cwd: proj, workspacePaths: [proj], agentName: 'lead-dev', toolCall: { id: 't', name: 'edit_file', args: { Path: path.join(proj, 'src/a.js') } } }), encoding: 'utf8', env });
+  assert(JSON.parse(agy.stdout).decision === 'allow', agy.stdout);
+});
+
+await test('--check-first: brief runs the check once before any change; a check that is already red is named up front and again in a failed verify, so the agents are not blamed; a failed first verify without it suggests the flag', () => {
+  const d = sandbox();
+  const red = 'node -e "process.exit(require(\'fs\').existsSync(\'src/ok.js\') ? 0 : 1)"';
+  const b = vis(d, 'brief', '--goal', 'g', '--check', red, '--check-first');
+  const id = runIdOf(b);
+  assert(b.status === 0 && /THE CHECK ALREADY FAILS before any change/.test(b.stdout) && runJson(d, id).baselineCheck.ok === false, b.stdout);
+  vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])); agentsWrite(d, [['src/a.js', '1']]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 1 && /ALREADY FAILING before the agents changed anything/.test(v.stdout), v.stdout);
+  const g = sandbox(); fs.mkdirSync(path.join(g, 'src'), { recursive: true }); fs.writeFileSync(path.join(g, 'src', 'ok.js'), '1');
+  const bg = vis(g, 'brief', '--goal', 'g', '--check', red, '--check-first');
+  assert(/Check before any change \(--check-first\): PASSED/.test(bg.stdout) && runJson(g, runIdOf(bg)).baselineCheck.ok === true, bg.stdout);
+  const n = sandbox();
+  const idn = runIdOf(vis(n, 'brief', '--goal', 'g', '--check', red));
+  assert(!runJson(n, idn).baselineCheck, 'off by default');
+  vis(n, 'assign', idn, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])); agentsWrite(n, [['src/a.js', '1']]);
+  assert(/Next time add --check-first to brief/.test(vis(n, 'verify', idn).stdout), 'hint after the first failed verify');
+  assert(/--check-first: skipped/.test(vis(sandbox(), 'brief', '--goal', 'g', '--check-first').stdout), 'no real check: skipped');
+});
+
+await test('lead prompts say how the work is judged (the controller\'s real check, exact names, edge cases, no weakened tests); no such line without a real check', () => {
+  const d = sandbox();
+  const id = runIdOf(vis(d, 'brief', '--goal', 'g', '--check', PASS));
+  const a = vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }]));
+  assert(a.status === 0 && a.stdout.includes(`How your work is judged: after all leads finish, the controller runs \`${PASS}\``), a.stdout.slice(0, 1500));
+  const n = sandbox(); const idn = runIdOf(vis(n, 'brief', '--goal', 'g'));
+  assert(!/How your work is judged/.test(vis(n, 'assign', idn, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])).stdout), 'no real check: no line');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

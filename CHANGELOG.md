@@ -30,12 +30,23 @@ the entries newer than the version you had.
   (named agents, harness commands, hook and rule pointers), which filled a small project's file list right after
   install; snapshots and scope checks still see every file. `doctor` now says "no commit yet" for a fresh `git init`
   instead of "not a git repository", and `team.mjs show` no longer names another AI tool's models before you allow one.
+- **Loop check.** In Claude Code, the 8th edit to one file in a run since its last verify (then every 4th) adds a
+  non-blocking note asking the agent to step back and try another approach. Harness builders found in 2026 traces that
+  an agent often repeats small variations of one broken approach; this catches it early. It never blocks.
+- **`brief --check-first`.** Runs the check once before any agent changes a file. A check that is already red is named
+  before `assign` and again in a failed `verify`, so no lead is sent to fix a failure it did not cause (the "run a basic
+  test at the start of each session" routine from long-running agent harnesses). Off by default; a failed first verify
+  without it suggests it. `quick` passes it on.
+- **Leads know how they are judged.** Each lead's prompt names the controller's real check and asks for the exact names,
+  the edge cases and no weakened tests.
 - **Upgrade.** Rerun the installer: it updates the harness entry in `.agents/hooks.json` (your own hooks there are kept).
   No configuration or permission change.
 
 **សង្ខេបជាភាសាខ្មែរ** — ការផ្លាស់ប្តូរធំ (ឯកសារកូដ ៦ ឬច្រើន)៖ reviewer អានម្តងទៀតតាម "lens" ពីរស្របគ្នា (tests និង performance)
 ណែនាំក្នុង standard តម្រូវក្នុង strict។ `judge --prompt` ផ្តល់ prompt ស្រាប់សម្រាប់ reviewer។ Antigravity រំលឹកជំហានផែនការម្តងក្នុងមួយសារថ្មី។
 ការដំឡើងថ្មីស្រួលជាង៖ ជំហានបន្ទាប់ខ្លី ចាប់ផ្តើមដោយ `/harness`, prompt លែងរាយឯកសាររបស់ harness ខ្លួនឯង, doctor និង team show ប្រាប់ត្រឹមត្រូវ។
+ពីការស្រាវជ្រាវ៖ loop check (agent កែឯកសារដដែល ៨ ដង ទទួលបានការរំលឹកឱ្យប្តូរវិធី), `brief --check-first` (រត់ check មុនចាប់ផ្តើម ដើម្បីដឹងថាវាខូចស្រាប់ឬអត់),
+ហើយ lead នីមួយៗដឹងថាការងាររបស់វាត្រូវបានវិនិច្ឆ័យដោយ check អ្វី។
 
 ## 1.0.55 — 2026-12-16
 

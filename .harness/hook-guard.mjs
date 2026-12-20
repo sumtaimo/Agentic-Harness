@@ -97,6 +97,28 @@ function recordAttribution(root, runId, entry) {
   } catch { /* attribution is best-effort and must never break tool calls */ }
 }
 
+/**
+ * Loop check: many small edits to ONE file in one cycle usually mean the same broken approach tried again and again
+ * (a pattern harness builders measured in 2026 traces). Edit LOOP_EDITS, then every LOOP_EVERY more, of the same file
+ * since the run's last verify gets a non-blocking note to step back. Never blocks; best effort.
+ */
+export const LOOP_EDITS = 8;
+const LOOP_EVERY = 4;
+export function loopNote(root, run, rel) {
+  try {
+    const file = path.join(root, '.harness', 'visible', String(run.id), 'edits.jsonl');
+    const since = run.lastVerify?.at ? Date.parse(run.lastVerify.at) : 0;
+    let n = 0;
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (!line) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e.file === rel && (!since || Date.parse(e.ts) > since)) n += 1;
+    }
+    if (n < LOOP_EDITS || (n - LOOP_EDITS) % LOOP_EVERY !== 0) return '';
+    return `[harness loop check] This is edit ${n} to ${rel} in run ${run.id} since its last verify. Many small edits to one file often mean the same approach failing again. Stop, reread the goal, the interface contract and the last error, then try a different approach, or report what blocks you instead of editing again.`;
+  } catch { return ''; }
+}
+
 const GOVERNANCE_ASK_FILES = new Set([
   '.harness/charter.md',
   '.harness/config.json',
@@ -531,6 +553,8 @@ if (isMain) {
     if (res.decision === 'ask') emitAsk(res.reason);
     if (res.activeRun && targetFile) {
       recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: res.rel });
+      const note = isAgy ? '' : loopNote(root, res.activeRun, res.rel); // Antigravity's PreToolUse has no field the model reads
+      if (note) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } })); process.exit(0); }
     }
     emitAllow();
   } else if (/^(Bash|PowerShell|run_command)$/i.test(tool)) {

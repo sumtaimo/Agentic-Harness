@@ -9,7 +9,7 @@
  * that every changed file belongs to an assigned lead, reverts anything outside, runs the real check, and writes
  * the report for the human. The orchestrator and the agents only do the thinking and the work.
  *
- *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>] [--plain] [--strictness standard|strict]
+ *   node .harness/visible.mjs brief  --goal "<what to build>" [--files "src/,docs/"] [--check "<cmd>"] [--bugfix] [--editor <name>] [--plain] [--strictness standard|strict] [--check-first]
  *   node .harness/visible.mjs brief  --next [--auto-session <id>] [--editor <name>]   take the highest-priority READY backlog item
  *   node .harness/visible.mjs quick  --goal "<small change>" --files "a,b" [--lead <id>] [--check "<cmd>"] [--editor <name>]
  *                                    brief + assign in ONE step for a small 1-3 file change (one lead; same scope, charter and verify rules)
@@ -181,6 +181,7 @@ function leadPrompt(run, lead, a, roles, skills) {
     run.acceptanceCriteria?.length ? `\nAcceptance criteria:\n${run.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
     contractForLead(run.doneContract),
     `\nTask overall: ${run.goal}`,
+    run.check?.real ? `\nHow your work is judged: after all leads finish, the controller runs \`${run.check.cmd}\` and only a pass counts. Use the exact file names, names and formats given above, handle the edge cases (empty, error, limits), and never weaken or skip a test to make it pass.` : '',
     sk.length ? `\nMandatory skill rules for you (use only the skills listed here; run a skill's engine/*.mjs script only if your role may run node${runsNode(role) ? ', which yours may' : ', which yours may not: report that step for DEV_ENGINEER instead'}):\n${sk.map((s) => `### ${s.name}\n${s.body}`).join('\n\n')}` : '',
     memory ? `\nRules the user taught (follow them):\n${memory}` : '',
     (role.allowedTools || []).some((r) => /^Bash\((npm|node)/.test(r)) ? `\nYou may check your work with \`npm test\`${runsNode(role) ? ` or \`node --test\`, and run ${ENGINE_SCRIPTS}` : ''}; do not run other commands.` : '\nYou have no shell; use the file tools only.',
@@ -222,6 +223,8 @@ function reportText(run, v) {
   if (v.attributionWarnings?.length) L.push('', 'Edit attribution warnings (recorded by PreToolUse hook):', ...v.attributionWarnings.map((w) => `  ⚠ ${w}`));
   if (v.antiCheatSignals?.length) L.push('', 'Anti-cheat & root-cause signals:', ...v.antiCheatSignals.map((s) => `  ⚠ ${s}`));
   if (v.status !== 'PASSED' && v.diagnosis?.headline) L.push('', 'Failure diagnosis:', ...formatDiagnosis(v.diagnosis).split('\n').map((l) => `  ${l}`));
+  if (v.status !== 'PASSED' && /^FAIL/.test(v.checkResult || '') && run.baselineCheck?.ok === false) L.push('', '⚠ This check was ALREADY FAILING before the agents changed anything (brief --check-first). Compare the failure above with the one recorded then before sending it back to a lead.');
+  else if (v.status !== 'PASSED' && /^FAIL/.test(v.checkResult || '') && !run.baselineCheck && run.cycles === 1) L.push('', 'Not sure the agents caused this failure? Next time add --check-first to brief: it runs the check once before any change.');
   if (visual) L.push('', `Visual review needed: ${v.uiFiles.length} UI file(s) changed (${v.uiFiles.slice(0, 6).join(', ')}${v.uiFiles.length > 6 ? ', …' : ''}).`,
     `  Passing tests do not prove a page looks right${v.browserCheck ? '' : ', and this check never opened a browser (a broken page script would still pass)'}.`,
     '  Open it at desktop and phone width, in light and dark, and compare it with the spec before you commit.');
@@ -356,6 +359,9 @@ function brief() {
     leads: leads.map((l) => ({ id: l.id, role: l.role, scope: l.scope, maxWorkers: l.maxWorkers ?? 3, skills: l.skills || [] })),
     baseline: { files: snap.map, bytes: snap.bytes, scoped: snap.scoped, rollbackAvailable, dir: rollbackAvailable ? baseDirRel : null, ...(head ? { head } : {}) }
   };
+  // --check-first: run the check once before any agent changes a file, so a check that is already red is known up front
+  // (and not blamed on the agents, who would spend their cycles fixing something they did not break).
+  if (has('--check-first') && check.real) { const r0 = runCheck(run); run.baselineCheck = { ok: r0.ok, at: new Date().toISOString(), text: r0.text.slice(0, 1500) }; }
   saveRun(run);
   if (item) updateBacklogItem(item.id, { status: 'IN_PROGRESS', startedAt: new Date().toISOString(), visibleRun: id });
   const compact = has('--compact') || strict.rules.compactBrief;
@@ -375,6 +381,9 @@ function brief() {
     const sub = suggestSubprojectChecks(ROOT);
     if (sub.length) console.log(`  Suggested check for this project's app folders (not used by itself; ask the human, then pass it with --check):\n    --check "${sub.map((x) => `cd ${x.dir} && ${x.cmd} && cd ..`).join(' && ').replace(/ && cd \.\.$/, '')}"\n    (${sub.map((x) => `${x.dir}/: ${x.source.replace(/^auto-detected from /, '')}`).join('; ')})`);
   }
+  if (run.baselineCheck) console.log(run.baselineCheck.ok ? 'Check before any change (--check-first): PASSED, so a failure after the agents work is theirs to fix.'
+    : `⚠ THE CHECK ALREADY FAILS before any change (--check-first):\n${run.baselineCheck.text.split('\n').map((l) => `    ${l}`).join('\n')}\n  Tell the human before assigning: fix that failure first (its own run), or pass a narrower --check for this task. Otherwise verify fails for a reason the agents did not cause.`);
+  else if (has('--check-first') && !check.real) console.log('--check-first: skipped, there is no real check to run.');
   console.log(`Strictness: ${strict.level} (${strict.source}): ${STRICTNESS_SUMMARY[strict.level]}. Never relaxed: scope, verify, charter, memory and secret safety.${strict.note ? `\n  ⚠ ${strict.note}` : ''}`);
   if (strict.rules.contract !== 'off') console.log(`Done contract (${strict.rules.contract === 'required' ? 'REQUIRED before assign' : 'recommended before assign'}): start the read-only reviewer with the prompt from node .harness/visible.mjs contract ${id} --prompt (add --plain for a person who does not code), then save its JSON reply: node .harness/visible.mjs contract ${id} --file <reply.json>. The leads build against it and the reviewer judges against it.`);
   if (check.real && !BROWSER_CHECK.test(check.cmd) && Object.keys(snap.map).some((f) => isUiFile(f))) console.log('  ⚠ This project has UI files but the check never opens a browser: a page with a broken script or layout can still pass. If this task changes UI, tell the human and suggest a browser smoke test; the report will ask for a visual review.');
@@ -444,7 +453,7 @@ function quick() {
   try { validateDelegation(plan, { leads, delegable: new Set(delegable), userAllowed: files }); } catch (e) { die(`quick refused, nothing was created: ${e.message}`); }
   const self = fileURLToPath(import.meta.url);
   const pass = (n) => (flag(n) !== undefined ? [n, flag(n)] : []);
-  const briefArgs = ['brief', '--goal', goal, '--files', files.join(','), '--compact', ...pass('--check'), ...pass('--editor'), ...(has('--bugfix') ? ['--bugfix'] : [])];
+  const briefArgs = ['brief', '--goal', goal, '--files', files.join(','), '--compact', ...pass('--check'), ...pass('--editor'), ...(has('--bugfix') ? ['--bugfix'] : []), ...(has('--check-first') ? ['--check-first'] : [])];
   const b = spawnSync(process.execPath, [self, ...briefArgs], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   process.stdout.write(b.stdout || ''); process.stderr.write(b.stderr || '');
   if (b.status !== 0) process.exit(b.status ?? 1);
