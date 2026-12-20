@@ -560,6 +560,13 @@ const postCharter = readCharter(path.join(target, '.harness', 'charter.md'));
 }
 const postTeam = loadTeam(path.join(target, '.harness', 'team.json'));
 let upgradedFrom = null; let upgradedTo = null; // for the "what's new" summary at the end
+// The harness instructions in a project's AGENTS.md are updated on every install, as long as nobody edited them: they
+// match a version the template once shipped (PAST_AGENTS_MD, every version up to 1.0.55) or the one the last install
+// recorded in MANIFEST.json. Edited ones are kept, and the new text is written next to them for a person to merge.
+const agentsMdHash = (t) => crypto.createHash('sha256').update(String(t).replace(/\r\n?/g, '\n').replace(/^<!-- agentic-harness -->\n/, '').replace(/^# .*\n/, '').trim()).digest('hex').slice(0, 16);
+const PAST_AGENTS_MD = new Set(["ca53bf1fdff46b0a", "f22240d7d15414c2", "8dc6feea081980f1", "5372bf8a9d57d0cc", "cb5ce43f2b2ae79c", "a64dc23e8f06514f", "5dc6aaa2cd518dd3", "9b6f4307dc3d9423", "b6570d76960e7b6a", "2cf6acc9a1cd9936", "db3caf2c74b59f05", "cb3edc4c8c8e2bb5", "acc483c05f0dff82", "d584836bec3502be", "3b610cc9b0af6ad7", "18d2177f40b41ebd", "ed54c9c70a46b6b6", "3d3051be04b74f98", "0edc4f87d143462c", "19cbce75e05bdf66", "f14cb4eb8c4bf8fc", "49631ca402b10a85", "208472c29565cb17", "01205ecda772881c", "008899765e74cd71", "03c34f8ac2c369d9", "4f1bd44f87135fe9", "68298da03e2fc7c8", "c572bf2bef0295d3", "8a9f4135b689f944", "7a3cd9b37e1d796e", "31971be8b247788a", "2f2b6af56e97395c", "cd3ead88fe787acc", "253f1df8408bad7d", "9c065802010f9357", "ee3dc0ba9374e34b", "04615bf31d293e37", "68d01f7707715ed7", "e263df686eb309fb", "a78da0ed3f055786", "a82e2d7504f083b7", "e8c393d945201e15", "bf8ac8150c245b99", "ce81180c809753cc", "714478b5b93e4ea9", "2bdba1551836028a", "007709fc33080a40", "1d067a9d916fc292", "6671e3bbd89e5197"]);
+let PREV_AGENTS_MD = '';
+const stockAgentsMd = (t) => PAST_AGENTS_MD.has(agentsMdHash(t)) || (PREV_AGENTS_MD && agentsMdHash(t) === PREV_AGENTS_MD);
 {
   const version = (() => { try { return JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8')).version; } catch { return null; } })();
   // installing the same version again must change nothing: keep the first installedAt while version and fingerprints are identical
@@ -567,7 +574,8 @@ let upgradedFrom = null; let upgradedTo = null; // for the "what's new" summary 
   const before = (() => { try { return JSON.parse(fs.readFileSync(path.join(target, '.harness', 'MANIFEST.json'), 'utf8')); } catch { return null; } })();
   const same = before && before.template === 'agentic-harness' && before.version === version && JSON.stringify(before.files) === JSON.stringify(files) && typeof before.installedAt === 'string';
   if (before?.version && version && before.version !== version) { upgradedFrom = before.version; upgradedTo = version; }
-  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files }, null, 2)}
+  if (typeof before?.agentsMd === 'string') PREV_AGENTS_MD = before.agentsMd;
+  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files, agentsMd: agentsMdHash(fs.readFileSync(path.join(SRC, 'AGENTS.md'), 'utf8')) }, null, 2)}
 `);
   report.push('wrote  .harness/MANIFEST.json (fingerprints of the harness core)');
 }
@@ -588,6 +596,14 @@ for (const rel of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.github/copilot-instr
   fs.mkdirSync(path.dirname(d), { recursive: true });
   if (!fs.existsSync(d)) { fs.copyFileSync(s, d); report.push(`wrote  ${rel}`); continue; }
   const body = fs.readFileSync(d, 'utf8');
+  if (body.includes(MARK) && rel === 'AGENTS.md') {
+    const at = body.indexOf(MARK); const section = body.slice(at);
+    const add = `${MARK}\n${fs.readFileSync(s, 'utf8').replace(/^# .*\n/, '# Agentic harness\n')}`;
+    if (section.replace(/\r\n?/g, '\n').trim() === add.trim()) report.push(`kept   ${rel} (harness section up to date)`);
+    else if (stockAgentsMd(section)) { fs.writeFileSync(d, `${body.slice(0, at).replace(/\s*$/, '')}\n\n${add}`); report.push(`updated the harness section of ${rel} (now a short map, details in .harness/GUIDE.md; your own part is kept)`); }
+    else { fs.writeFileSync(path.join(target, '.harness', 'AGENTS.new.md'), add); report.push(`! kept   the harness section of ${rel}: it was edited by hand, so the new one is in .harness/AGENTS.new.md (merge it, then delete that file)`); }
+    continue;
+  }
   if (body.includes(MARK)) {
     if (rel !== 'AGENTS.md' && !body.includes('auto-lessons.md') && OLD_POINTER_RE.test(body)) {
       fs.writeFileSync(d, body.replace(OLD_POINTER_RE, POINTER));
@@ -607,6 +623,13 @@ for (const rel of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.github/copilot-instr
   const legacy = rel === 'AGENTS.md'
     ? /This project contains an \*\*Agentic Harness\*\*|^# Agentic harness\s*$/m.test(body)
     : /\.harness\/memory\/profile\.md/.test(body) && /agentic harness|AGENTS\.md/i.test(body);
+  if (legacy && rel === 'AGENTS.md') {
+    const cur = fs.readFileSync(s, 'utf8');
+    if (body.replace(/\r\n?/g, '\n').trim() === cur.replace(/\r\n?/g, '\n').trim()) { report.push(`kept   ${rel} (harness instructions up to date)`); continue; }
+    if (stockAgentsMd(body)) { fs.writeFileSync(d, cur); report.push(`updated ${rel} (the harness instructions: now a short map, details in .harness/GUIDE.md)`); continue; }
+    fs.writeFileSync(path.join(target, '.harness', 'AGENTS.new.md'), cur);
+    report.push(`! kept   ${rel}: it was edited by hand, so the new harness instructions are in .harness/AGENTS.new.md (merge them, then delete that file)`); continue;
+  }
   if (legacy) { report.push(`kept   ${rel} (harness instructions already present)`); continue; }
   // Their AGENTS.md exists: append the full harness instructions; others just get the pointer.
   const add = rel === 'AGENTS.md' ? `${MARK}\n${fs.readFileSync(s, 'utf8').replace(/^# .*\n/, '# Agentic harness\n')}` : POINTER;

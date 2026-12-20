@@ -97,7 +97,7 @@ const skillNames = fs.existsSync(path.join(REPO, '.harness', 'skills'))
 const charterAllowed = ((read('.harness/charter.md').match(/^\s*-\s*allowedPaths:\s*(.+)$/mi) || [])[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
 const listTs = (d) => fs.existsSync(path.join(REPO, d)) ? fs.readdirSync(path.join(REPO, d)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`) : [];
 const siteFiles = ['website/src/data/i18n.ts', 'website/src/site.ts', ...listTs('website/src/components'), ...listTs('website/src/lib')].filter((f) => fs.existsSync(path.join(REPO, f)));
-const docFiles = ['README.md', 'AGENTS.md', ...fs.readdirSync(path.join(REPO, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...slashNames.map((n) => `.claude/commands/harness/${n}.md`)];
+const docFiles = ['README.md', 'AGENTS.md', '.harness/GUIDE.md', ...fs.readdirSync(path.join(REPO, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...slashNames.map((n) => `.claude/commands/harness/${n}.md`)];
 const broken = [];
 for (const f of docFiles) {
   const t = read(f);

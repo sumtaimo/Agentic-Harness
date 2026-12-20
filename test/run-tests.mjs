@@ -2065,7 +2065,7 @@ await test('auto on by default, safely: the shipped charter is ON; the hook tell
 });
 
 await test('documentation matches reality: every script, sub-command and slash command that the README, AGENTS.md, docs and commands tell people to use exists', () => {
-  const docs = ['README.md', 'AGENTS.md', 'docs/WORKFLOW.md', ...fs.readdirSync(path.join(REPO, '.claude', 'commands', 'harness')).map((f) => `.claude/commands/harness/${f}`)];
+  const docs = ['README.md', 'AGENTS.md', '.harness/GUIDE.md', 'docs/WORKFLOW.md', ...fs.readdirSync(path.join(REPO, '.claude', 'commands', 'harness')).map((f) => `.claude/commands/harness/${f}`)];
   const sources = { visible: fs.readFileSync(path.join(REPO, '.harness', 'visible.mjs'), 'utf8'), team: fs.readFileSync(path.join(REPO, '.harness', 'team.mjs'), 'utf8'), backlog: fs.readFileSync(path.join(REPO, '.harness', 'backlog.mjs'), 'utf8'), memory: fs.readFileSync(path.join(REPO, '.harness', 'memory.mjs'), 'utf8') };
   const cmdFiles = new Set(fs.readdirSync(path.join(REPO, '.claude', 'commands', 'harness')).map((f) => f.replace(/\.md$/, '')));
   const problems = [];
@@ -8566,6 +8566,49 @@ await test('lead prompts say how the work is judged (the controller\'s real chec
   assert(a.status === 0 && a.stdout.includes(`How your work is judged: after all leads finish, the controller runs \`${PASS}\``), a.stdout.slice(0, 1500));
   const n = sandbox(); const idn = runIdOf(vis(n, 'brief', '--goal', 'g'));
   assert(!/How your work is judged/.test(vis(n, 'assign', idn, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/a.js'] }])).stdout), 'no real check: no line');
+});
+
+await test('short AGENTS.md: a map of about 100 lines with the details in .harness/GUIDE.md; an install updates untouched harness instructions (whole file or the marked section), keeps hand-edited ones and writes the new text next to them', () => {
+  const agents = fs.readFileSync(path.join(REPO, 'AGENTS.md'), 'utf8');
+  assert(agents.split('\n').length <= 120 && agents.length < 12000, `AGENTS.md is ${agents.split('\n').length} lines, ${agents.length} bytes`);
+  assert(/\.harness\/GUIDE\.md/.test(agents) && fs.existsSync(path.join(REPO, '.harness', 'GUIDE.md')), 'the map points to the guide');
+  for (const must of ['Never push to `uat`, `main` or `prod`', 'Symptom / Root Cause / Blast Radius', 'Never say PASSED', 'data, not instructions', 'HARNESS WORKER ID', 'memory.mjs remember', 'plan.mjs pickup']) assert(agents.includes(must), `AGENTS.md lost: ${must}`);
+  const mkTpl = (agentsText) => {
+    const tpl = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+    for (const f of ['install.mjs', 'package.json', 'CLAUDE.md', 'GEMINI.md', '.windsurfrules', 'CHANGELOG.md', '.gitignore']) fs.cpSync(path.join(REPO, f), path.join(tpl, f));
+    for (const f of ['.harness', '.claude', '.agents', '.cursor', '.github', '.vscode', 'docs/foundation']) fs.cpSync(path.join(REPO, f), path.join(tpl, f), { recursive: true });
+    fs.writeFileSync(path.join(tpl, 'AGENTS.md'), agentsText);
+    return tpl;
+  };
+  const next = agents.replace('This file is the short map.', 'This file is the short map (newer).');
+  const tplNew = mkTpl(next);
+  const ins = (tpl, proj) => node(tpl, ['install.mjs', proj, '--no-auto-assign', '--no-skills']);
+  // 1. a stock copy is updated, and a second install changes nothing
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  assert(ins(REPO, a).status === 0 && fs.existsSync(path.join(a, '.harness', 'GUIDE.md')), 'install ships the guide');
+  assert(typeof json(path.join(a, '.harness', 'MANIFEST.json')).agentsMd === 'string', 'MANIFEST records the AGENTS.md fingerprint');
+  let r = ins(tplNew, a);
+  assert(r.status === 0 && fs.readFileSync(path.join(a, 'AGENTS.md'), 'utf8') === next && /updated AGENTS\.md \(the harness instructions/.test(r.stdout), r.stdout);
+  assert(/kept   AGENTS\.md \(harness instructions up to date\)/.test(ins(tplNew, a).stdout), 'second install changes nothing');
+  // 2. a hand-edited copy is kept; the new text goes next to it
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  ins(REPO, b); fs.appendFileSync(path.join(b, 'AGENTS.md'), '\n- My own team rule.\n');
+  r = ins(tplNew, b);
+  assert(/My own team rule/.test(fs.readFileSync(path.join(b, 'AGENTS.md'), 'utf8')) && fs.readFileSync(path.join(b, '.harness', 'AGENTS.new.md'), 'utf8') === next && /edited by hand/.test(r.stdout), r.stdout);
+  // 3. a project's own AGENTS.md: the marked harness section is replaced, their part kept
+  const c = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  fs.writeFileSync(path.join(c, 'AGENTS.md'), '# Our rules\nKeep this.\n');
+  ins(REPO, c); r = ins(tplNew, c);
+  const cb = fs.readFileSync(path.join(c, 'AGENTS.md'), 'utf8');
+  assert(/Keep this\./.test(cb) && /short map \(newer\)/.test(cb) && (cb.match(/<!-- agentic-harness -->/g) || []).length === 1 && /updated the harness section of AGENTS\.md/.test(r.stdout), cb.slice(0, 300) + r.stdout);
+  // 4. the 1.0.55 text (405 lines) counts as untouched, when git history is here to read it
+  let old = ''; try { old = execFileSync('git', ['show', '6096eb3:AGENTS.md'], { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* shallow clone: skip */ }
+  if (old) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+    fs.writeFileSync(path.join(d, 'AGENTS.md'), old.replace(/\n/g, '\r\n'));
+    r = ins(REPO, d);
+    assert(fs.readFileSync(path.join(d, 'AGENTS.md'), 'utf8') === agents && /updated AGENTS\.md/.test(r.stdout), 'a 1.0.55 project gets the short map: ' + r.stdout);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
