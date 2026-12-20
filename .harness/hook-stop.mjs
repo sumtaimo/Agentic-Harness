@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VISIBLE_TERMINAL } from './lib/handoff.mjs';
-import { judgeApproved, visualPending } from './lib/guard.mjs';
+import { judgeApproved, visualPending, lensesPending } from './lib/guard.mjs';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log('hook-stop.mjs — Stop hook for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json). Blocks premature completion when a visible.mjs run is still DELEGATED/FAILED/REVIEW_BLOCKED or awaits judge/visual review. Silent for workers and on re-entry.');
@@ -64,7 +64,11 @@ export function pendingStopReason(root) {
   if (awaiting.length) {
     const r = awaiting[awaiting.length - 1];
     const parts = [];
-    if (r.reviewRequired && !judgeApproved(r)) parts.push(`reviewer judge (\`node .harness/visible.mjs judge ${r.id} --agent reviewer --file <report>\`)`);
+    if (r.reviewRequired && !judgeApproved(r)) {
+      const lenses = r.reviews?.reviewer?.approved ? lensesPending(r) : [];
+      parts.push(lenses.length ? `review lens(es) ${lenses.join(', ')} (\`node .harness/visible.mjs judge ${r.id} --prompt --lens <name>\`, then \`judge ${r.id} --lens <name> --file <report>\`)`
+        : `reviewer judge (\`node .harness/visible.mjs judge ${r.id} --agent reviewer --file <report>\`)`);
+    }
     if (visualPending(r)) parts.push(`visual review (\`node .harness/visible.mjs visual attach ${r.id} ...\` or human \`visual confirm ${r.id}\`)`);
     return `Run ${r.id} ("${r.title}") passed checks but is NOT DONE yet — still awaiting ${parts.join(' and ')}.`;
   }

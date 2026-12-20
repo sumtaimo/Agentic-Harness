@@ -969,7 +969,7 @@ async function aiDecompose(task, gov, workRoot = ROOT) {
   const pc = config.planner || {};
   const maxWorkers = pc.maxWorkers || 4;
   const allowed = (task.targetFiles || []).map(safeTarget).filter(Boolean);
-  const { files, total } = listProjectFiles(workRoot, pc.maxFilesListed || 400);
+  const { files, total } = listProjectFiles(workRoot, pc.maxFilesListed || 400, { skipScaffold: true });
   const scripts = readJsonSafe(path.join(workRoot, 'package.json'), null)?.scripts;
   const repoMap = buildRepoMap(workRoot, { maxChars: 1200 });
   const memory = memoryContext(config, { query: { title: task.title, goal: task.goal || task.prompt || '', targetFiles: allowed } });
@@ -1054,7 +1054,7 @@ async function hierDecompose(task, gov, workRoot = ROOT) {
   const attempts = pc.maxAttempts || 2;
   const goalText = task.goal || task.prompt || task.title;
   const userAllowed = (task.targetFiles || []).map(safeTarget).filter(Boolean);
-  const { files, total } = listProjectFiles(workRoot, pc.maxFilesListed || 400);
+  const { files, total } = listProjectFiles(workRoot, pc.maxFilesListed || 400, { skipScaffold: true });
   const scripts = readJsonSafe(path.join(workRoot, 'package.json'), null)?.scripts;
   const repoMap = buildRepoMap(workRoot, { maxChars: 1200 });
   const memory = memoryContext(config, { query: { title: task.title, goal: String(goalText || ''), targetFiles: userAllowed } });
@@ -2080,7 +2080,7 @@ async function poGenerate(gov, max) {
   const po = gov.roles.PO_ARCHITECT || { name: 'PO_ARCHITECT', description: 'Product Owner and System Architect.', allowedTools: ['Read', 'Glob', 'Grep'] };
   const b = readBacklog();
   const view = await projectView();
-  const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400);
+  const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400, { skipScaffold: true });
   const scripts = readJsonSafe(path.join(view.dir, 'package.json'), null)?.scripts;
   const detectedCheck = detectVerifyCmd(view.dir, config);
   const repoMap = buildRepoMap(view.dir, { maxChars: 1200 });
@@ -2192,7 +2192,7 @@ async function featureExpand(id, fromFile = null, { printOnly = false } = {}) {
     const b = readBacklog();
     const view = await projectView();
     try {
-      const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400);
+      const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400, { skipScaffold: true });
       const ps = plannerSkills('BA_ANALYST', f.goal, { id: `${f.id.toLowerCase()}-planner`, root: ROOT });
       if (ps.fetched.length) logTelemetry('SKILL_FETCHED', `${f.id}: added ${ps.fetched.join(', ')} from Skill Foundry for BA_ANALYST`, { skills: ps.fetched });
       else if (ps.note) logTelemetry('SKILL_FETCH_FAILED', `${f.id}: ${ps.note}`);
@@ -2261,7 +2261,7 @@ async function huntRun(id, fromFile = null, { printOnly = false } = {}) {
   } else {
     const view = await projectView();
     try {
-      const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400);
+      const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400, { skipScaffold: true });
       const det = detectVerifyCmd(view.dir, config);
       const ps = plannerSkills('QA_AUDITOR', h.scope, { id: `${h.id.toLowerCase()}-planner`, root: ROOT });
       if (ps.fetched.length) logTelemetry('SKILL_FETCHED', `${h.id}: added ${ps.fetched.join(', ')} from Skill Foundry for QA_AUDITOR`, { skills: ps.fetched });

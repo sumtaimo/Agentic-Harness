@@ -19,6 +19,13 @@
         ]
       }
     ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ../.harness/plan.mjs hook --agy",
+        "timeout": 5
+      }
+    ],
     "Stop": [
       {
         "type": "command",

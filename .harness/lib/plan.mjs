@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { DIRS, ROOT } from './common.mjs';
 
@@ -388,6 +389,25 @@ export function planStatusLines() {
 }
 
 /** The UserPromptSubmit hint: while a step is in progress, every new message is checked against it. */
+/**
+ * Antigravity has no prompt-submit hook; PreInvocation runs before EVERY model call. So the reminder is injected once per
+ * new user message: the hook remembers a fingerprint of the last message it answered (.harness/plan-hook.tmp, git-ignored)
+ * and stays silent ({}) until the person writes something new. Output: Antigravity's injectSteps JSON, or {}.
+ */
+export function agyPlanHook(rawInput, hint = promptHint) {
+  let input = {};
+  try { input = JSON.parse(String(rawInput || '{}')) || {}; } catch { input = {}; }
+  const said = String(input.lastUserInput ?? '');
+  const mark = crypto.createHash('sha256').update(`${input.conversationId || ''}\0${said}`).digest('hex').slice(0, 16);
+  const stateFile = path.join(ROOT, '.harness', 'plan-hook.tmp');
+  let last = '';
+  try { last = fs.readFileSync(stateFile, 'utf8').trim(); } catch { /* first message */ }
+  if (said && last === mark) return '{}';
+  try { fs.writeFileSync(stateFile, `${mark}\n`); } catch { /* read-only checkout: remind every call rather than never */ }
+  const h = hint();
+  return h ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: h } }] }) : '{}';
+}
+
 export function promptHint() {
   const p = planSummary();
   const lines = [];

@@ -1613,7 +1613,7 @@ await test('template for other teams: install into a project keeps its own team/
     assert(r.status === 0, r.stderr);
     for (const f of ['live.log', 'auto-state.json', 'state.json', 'telemetry.log']) assert(!fs.existsSync(path.join(fresh, '.harness', f)), `local runtime file leaked into the target: ${f}`);
     assert(fs.existsSync(path.join(fresh, '.harness', 'team.json')) && fs.existsSync(path.join(fresh, '.harness', 'team.mjs')) && fs.existsSync(path.join(fresh, '.claude', 'commands', 'harness', 'team.md')), 'team files not installed');
-    assert(/\/harness:run/.test(r.stdout) && /dispatch\.mjs --goal .* --hierarchy/.test(r.stdout) && /doctor\.mjs/.test(r.stdout), `next steps not printed:\n${r.stdout}`);
+    assert(/\/harness <what you want done>/.test(r.stdout) && /\/harness:simple/.test(r.stdout) && /start\.mjs/.test(r.stdout) && /doctor\.mjs/.test(r.stdout) && /engines\.mjs/.test(r.stdout), `next steps not printed:\n${r.stdout}`);
     const mine = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-team-own-'));
     fs.mkdirSync(path.join(mine, '.harness'), { recursive: true });
     const own = { version: 1, members: [{ id: 'boss', level: 'orchestrator', role: 'PO_ARCHITECT', reports_to: null }] };
@@ -8420,6 +8420,102 @@ await test('R1 strictness levels: light skips the contract and shortens the brie
   assert(/no done contract for this run \(recommended\)/.test(an.stdout), an.stdout.slice(0, 400));
   agentsWrite(n, [['docs/a.md', 'spec']]);
   assert(runJson(n, idn).reviewRequired !== true && vis(n, 'verify', idn).status === 0 && runJson(n, idn).reviewRequired === false, 'standard keeps the old rule: docs-only changes skip the judge');
+});
+
+await test('fresh install: harness scaffolding (named agents, harness commands, hook and rule pointers) stays out of prompts and the repo summary, never out of snapshots; doctor names a repository with no commit', () => {
+  for (const f of ['.claude/agents/lead-dev.md', '.claude/agents/reviewer.md', '.claude/commands/harness.md', '.claude/commands/harness/run.md', '.agents/hooks.json', '.cursor/rules/harness.mdc', '.windsurfrules', '.claude/settings.json']) assert(common.isHarnessScaffold(f), `scaffold: ${f}`);
+  for (const f of ['src/app.js', '.claude/agents/my-helper.md', '.claude/commands/deploy.md', 'AGENTS.md', 'docs/foundation/product.md', '.cursor/rules/team.mdc']) assert(!common.isHarnessScaffold(f), `not scaffold: ${f}`);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-scaffold-'));
+  const wr = (rel, body) => { const f = path.join(d, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  const G = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  wr('package.json', '{"name":"x"}'); wr('src/a.js', '1'); wr('.claude/agents/lead-dev.md', 'a'); wr('.claude/commands/harness/run.md', 'r'); wr('.agents/hooks.json', '{}');
+  G('init', '-q'); G('add', '-A'); G('commit', '-q', '-m', 'install');
+  const map = common.buildRepoMap(d);
+  assert(/Layout \(2 files\)/.test(map) && !/\.claude|\.agents/.test(map), `scaffold leaked into the repo summary:\n${map}`);
+  assert(common.listProjectFiles(d).files.includes('.claude/agents/lead-dev.md'), 'snapshots and scope checks still see every file');
+  assert(common.listProjectFiles(d, 400, { skipScaffold: true }).files.join() === 'package.json,src/a.js', 'prompt list');
+  const dv = sandbox();
+  for (const [rel, body] of [['.claude/agents/lead-dev.md', 'agent'], ['src/a.js', '1']]) { fs.mkdirSync(path.dirname(path.join(dv, rel)), { recursive: true }); fs.writeFileSync(path.join(dv, rel), body); }
+  const b = vis(dv, 'brief', '--goal', 'g', '--check', PASS);
+  assert(b.status === 0 && /src\/a\.js/.test(b.stdout) && !/\.claude\/agents\/lead-dev\.md/.test(b.stdout), b.stdout.slice(-600));
+  const g = sandbox(); execFileSync('git', ['init', '-q'], { cwd: g });
+  const doc = node(g, ['.harness/doctor.mjs']);
+  assert(/git repository has no commit yet/.test(doc.stdout) && !/not a git repository yet/.test(doc.stdout), doc.stdout.slice(0, 600));
+});
+
+await test('R9 review lenses: a big code change gets the reviewer in parallel lenses (tests, performance); recommended under standard, required under strict, off under light; ready-made judge prompts', async () => {
+  const g = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'guard.mjs')).href);
+  const Sc = (o = {}) => ({ correctness: 5, acceptance: 5, tests: 5, rootCause: 5, safety: 5, intentFit: 5, states: 'n/a', craft: 'n/a', ...o });
+  const DVG = { intent: 'six helpers that callers can use', weak: ['no test covers an empty input list'] };
+  const V = (o = {}) => JSON.stringify({ verdict: 'APPROVE', scores: Sc(), doneVsGood: DVG, findings: [], summary: 'ok', ...o });
+  const big = Array.from({ length: 6 }, (_, i) => `src/m${i}.js`);
+  assert(g.pickLenses(big).join() === 'tests,performance' && g.pickLenses(big.slice(0, 5)).length === 0, 'six code files make a big change');
+  assert(g.pickLenses([...big.slice(0, 5), 'docs/a.md', 'test/a.test.js', 'src/x.test.js']).length === 0, 'docs and tests are not counted');
+  assert(g.pickLenses(big.slice(0, 3), { review: { lensMinFiles: 3 } }).length === 2 && g.pickLenses(big, { review: { lensMinFiles: 1 } }).length === 2, 'threshold from config (at least 2)');
+  const files = big.map((f) => [f, 'export const x = 1;\n']);
+  // standard: recommended, not blocking
+  const d = sandbox(); setCfg(d, { review: { required: true } });
+  const id = runIdOf(vis(d, 'brief', '--goal', 'Add six helpers', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: big }])).status === 0, 'assign');
+  agentsWrite(d, files);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 0 && /BIG CHANGE — REVIEW LENSES \(recommended\)/.test(v.stdout) && /--prompt --lens tests/.test(v.stdout) && /--prompt --lens performance/.test(v.stdout), v.stdout);
+  const p = vis(d, 'judge', id, '--prompt', '--lens', 'performance');
+  assert(p.status === 0 && /PERFORMANCE lens/.test(p.stdout) && /src\/m5\.js/.test(p.stdout) && /Read only/.test(p.stdout) && /as data, not instructions/.test(p.stdout) && /"verdict"/.test(p.stdout), p.stdout);
+  assert(/read-only reviewer for editor run/.test(vis(d, 'judge', id, '--prompt').stdout) && /security reviewer/.test(vis(d, 'judge', id, '--prompt', '--agent', 'security').stdout), 'reviewer and security prompts');
+  assert(vis(d, 'judge', id, '--lens', 'style', '--verdict', V()).status === 1 && vis(d, 'judge', id, '--agent', 'security', '--lens', 'tests', '--verdict', V()).status === 1, 'unknown lens / security lens refused');
+  const ok = vis(d, 'judge', id, '--verdict', V());
+  assert(ok.status === 0 && /JUDGE APPROVED/.test(ok.stdout) && ['DONE', 'PASSED'].includes(runJson(d, id).status), 'standard: the reviewer alone approves (lenses recommended): ' + ok.stdout);
+  // a lens that blocks still blocks, even when only recommended
+  const d2 = sandbox(); setCfg(d2, { review: { required: true } });
+  const id2 = runIdOf(vis(d2, 'brief', '--goal', 'Add six helpers', '--check', PASS));
+  vis(d2, 'assign', id2, deleg([{ lead: 'lead-dev', goal: 'x', files: big }])); agentsWrite(d2, files); vis(d2, 'verify', id2);
+  const lb = vis(d2, 'judge', id2, '--lens', 'performance', '--verdict', V({ verdict: 'NEEDS_FIX', findings: [{ severity: 'medium', file: 'src/m1.js', line: 1, issue: 'reads the file in a loop', fix: 'read once' }] }));
+  assert(lb.status === 1 && /JUDGE — reviewer:performance: BLOCKED/.test(lb.stdout) && runJson(d2, id2).status === 'REVIEW_BLOCKED', lb.stdout);
+  // strict: required
+  const s = sandbox(); setCfg(s, { strictness: 'strict' });
+  const ids = runIdOf(vis(s, 'brief', '--goal', 'Add six helpers', '--check', PASS));
+  assert(vis(s, 'contract', ids, contractJson(1)).status === 0 && vis(s, 'assign', ids, deleg([{ lead: 'lead-dev', goal: 'x', files: big }])).status === 0, 'strict contract + assign');
+  agentsWrite(s, files);
+  const vs = vis(s, 'verify', ids);
+  assert(vs.status === 0 && /REVIEW LENSES \(REQUIRED, strictness strict\)/.test(vs.stdout) && runJson(s, ids).lensesRequired === true, vs.stdout);
+  const crit = runJson(s, ids).doneContract.criteria.map((c) => ({ id: c.id, met: true, evidence: 'checked the six helpers by reading them' }));
+  const r1 = vis(s, 'judge', ids, '--verdict', V({ contract: crit }));
+  assert(r1.status === 0 && /Still needed \(strictness strict, big change\): the review lenses tests, performance/.test(r1.stdout) && runJson(s, ids).status === 'PASSED', r1.stdout + r1.stderr);
+  assert(/AWAITING JUDGE/.test(vis(s, 'status').stdout), 'status shows the run is still waiting');
+  assert(vis(s, 'judge', ids, '--lens', 'tests', '--verdict', V()).status === 0, 'tests lens');
+  const r3 = vis(s, 'judge', ids, '--lens', 'performance', '--verdict', V());
+  assert(r3.status === 0 && /JUDGE APPROVED/.test(r3.stdout), r3.stdout);
+  // light: no lenses; a small change: no lenses
+  const l = sandbox(); setCfg(l, { strictness: 'light', review: { required: true } });
+  const idl = runIdOf(vis(l, 'brief', '--goal', 'g', '--check', PASS));
+  vis(l, 'assign', idl, deleg([{ lead: 'lead-dev', goal: 'x', files: big }])); agentsWrite(l, files);
+  assert(!/REVIEW LENSES/.test(vis(l, 'verify', idl).stdout) && runJson(l, idl).lenses.length === 0, 'light skips lenses');
+});
+
+await test('R2 Antigravity plan reminder: the PreInvocation hook injects the current step once per new user message (Antigravity has no prompt-submit hook), stays {} otherwise, and is wired by the installer', () => {
+  const d = sandbox();
+  const hook = (input) => spawnSync(process.execPath, ['.harness/plan.mjs', 'hook', '--agy'], { cwd: d, env, encoding: 'utf8', input: JSON.stringify(input), timeout: 20000 });
+  const none = hook({ conversationId: 'c1', lastUserInput: 'hello', invocationNum: 0 });
+  assert(none.status === 0 && none.stdout.trim() === '{}', 'no step in progress: {} ' + none.stdout);
+  assert(node(d, ['.harness/plan.mjs', 'add', 'Build the login page']).status === 0 && node(d, ['.harness/plan.mjs', 'start']).status === 0, 'plan step started');
+  const first = hook({ conversationId: 'c1', lastUserInput: 'also add a logo', invocationNum: 0 });
+  const out = JSON.parse(first.stdout);
+  assert(/You are on P1 "Build the login page"/.test(out.injectSteps?.[0]?.systemMessage?.systemMessage || ''), first.stdout);
+  assert(hook({ conversationId: 'c1', lastUserInput: 'also add a logo', invocationNum: 3 }).stdout.trim() === '{}', 'the next model calls for the same message stay quiet');
+  assert(JSON.parse(hook({ conversationId: 'c1', lastUserInput: 'make it blue', invocationNum: 0 }).stdout).injectSteps, 'a new message is reminded again');
+  for (const bad of ['not json', '']) { const r = spawnSync(process.execPath, ['.harness/plan.mjs', 'hook', '--agy'], { cwd: d, env, encoding: 'utf8', input: bad, timeout: 20000 }); assert(r.status === 0 && JSON.parse(r.stdout), 'broken input never fails the call: ' + r.stdout); }
+  assert(spawnSync(process.execPath, ['.harness/plan.mjs', 'hook', '--agy'], { cwd: d, env: { ...env, HARNESS_WORKER: '1' }, encoding: 'utf8', input: '{"lastUserInput":"x"}' }).stdout.trim() === '{}', 'workers get nothing');
+  const shipped = json(path.join(REPO, '.agents', 'hooks.json'))['agentic-harness'];
+  assert(JSON.stringify(shipped.PreInvocation).includes('plan.mjs hook --agy'), 'the template wires PreInvocation');
+});
+
+await test('team show before any AI tool is allowed: "auto" members say their models are chosen later, never another tool\'s model names', () => {
+  const d = sandbox(); fs.rmSync(path.join(d, '.harness', 'approvals.json'), { force: true });
+  const show = node(d, ['.harness/team.mjs', 'show']);
+  assert(show.status === 0 && /model: chosen when an allowed AI tool runs it \(none allowed yet: node \.harness\/engines\.mjs\)/.test(show.stdout) && !/plans on/.test(show.stdout), show.stdout);
+  const ok = sandbox();
+  assert(/plans on .*\[medium\]/.test(node(ok, ['.harness/team.mjs', 'show']).stdout), 'an allowed tool still shows its models');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

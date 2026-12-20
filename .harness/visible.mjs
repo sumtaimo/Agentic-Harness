@@ -17,7 +17,8 @@
  *   node .harness/visible.mjs contract <run> ('<json>' | --file <reply.json> | --stdin)   save the done contract the reviewer wrote
  *   node .harness/visible.mjs assign <run> ('<delegation json>' | --file <plan.json> | --stdin) [--editor <name>]   validate delegation, print each agent's prompt
  *   node .harness/visible.mjs verify <run> [--reports '<json {lead: "one-line report"}>' | --reports-file <path> | --stdin] [--screenshot <png>[,<png>] --note "<what it shows>"]
- *   node .harness/visible.mjs judge  <run> --agent reviewer|security (--verdict '<json or report>' | --file <path> | --stdin)   LLM judge gate after PASSED
+ *   node .harness/visible.mjs judge  <run> --agent reviewer|security [--lens tests|performance] (--verdict '<json or report>' | --file <path> | --stdin)   LLM judge gate after PASSED
+ *   node .harness/visible.mjs judge  <run> --prompt [--agent security | --lens tests|performance]   the ready-made judge prompt
  *   node .harness/visible.mjs visual attach  <run> --screenshot <png>[,<png>] --note "<what it shows>"   visual gate (UI changed): attach screenshot evidence
  *   node .harness/visible.mjs visual confirm <run> --by "<name>" [--note "…"]   visual gate: a human looked and said yes (Claude Code asks the human)
  *   node .harness/visible.mjs visual reject  <run> --reason "<what is wrong>"     visual gate: not good enough (REVIEW_BLOCKED, fix, verify again)
@@ -50,7 +51,7 @@ import { isPlainPerson } from './lib/simple.mjs';
 import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, CONTRACT_VERDICT_FORMAT } from './lib/contract.mjs';
 import { loadPlan, currentStep } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
-import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
+import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, REVIEW_LENSES, pickLenses, lensKey, lensesPending, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
 import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
 
 if (process.env.HARNESS_WORKER === '1') { console.error('Harness workers must not use the editor workflow.'); process.exit(2); }
@@ -232,7 +233,11 @@ function reportText(run, v) {
   if (v.reverted.length) L.push(`         The controller reverted ${v.reverted.length} out-of-scope change(s): ${v.reverted.join(', ')} (copies kept in ${revertedDirFor(run)}/)`);
   if (v.revertFailed?.length) L.push(`  ⚠ COULD NOT be reverted automatically (secrets are never copied): ${v.revertFailed.join(', ')} — check and restore them by hand before anything else.`);
   if (v.status === 'PASSED' && run.reviewRequired) L.push('', `JUDGE REQUIRED: this ${run.strictness === 'strict' ? '' : 'code '}change is not DONE until the reviewer judge approves it (it must also answer "Done vs Good": the original goal, and what is still weak or missing${run.doneContract ? '; and say for every done-contract criterion whether it is met' : ''}).`,
-    `  Start the read-only reviewer (and security when input, auth, files, network or secrets are touched), then: node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>`);
+    `  Start the read-only reviewer (and security when input, auth, files, network or secrets are touched), then: node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>`,
+    `  Ready-made reviewer prompt: node .harness/visible.mjs judge ${run.id} --prompt`);
+  if (v.status === 'PASSED' && run.reviewRequired && run.lenses?.length) L.push('', `BIG CHANGE — REVIEW LENSES (${run.lensesRequired ? 'REQUIRED, strictness strict' : 'recommended'}): start the read-only reviewer ${run.lenses.length + 1} times IN ONE MESSAGE (in parallel): once as above, and once per lens below, each with its own prompt. A narrow second read finds what one general review skims past on a large diff.`,
+    ...run.lenses.map((l) => `  - ${l}: prompt from  node .harness/visible.mjs judge ${run.id} --prompt --lens ${l}   then  node .harness/visible.mjs judge ${run.id} --lens ${l} --file <report>`),
+    '  Merge the findings yourself: drop duplicates and any that contradict the human\'s instructions, then send the rest to the responsible lead.');
   if (v.status === 'PASSED' && run.doneContract?.criteria?.length) L.push('', ...formatContract(run.doneContract, { plain: run.plain, heading: run.plain ? 'What you should be able to see now (agreed before the work started; the reviewer checks each one):' : 'Done contract — the reviewer judges the run against each criterion (a passing check does not prove them by itself):' }));
   else if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
   L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
@@ -403,7 +408,7 @@ const MEDIA_FILE_RE = /\.(?:png|jpe?g|webp|gif|bmp|ico|tiff?|avif|heic|psd|mp4|m
 
 /** The first `max` source/doc files of the project (media and archives skipped) and how many media files were skipped. */
 function projectFileSummary(max = 60) {
-  const { files } = listProjectFiles(ROOT, Math.max(max * 20, 2000));
+  const { files } = listProjectFiles(ROOT, Math.max(max * 20, 2000), { skipScaffold: true });
   const keep = []; let hidden = 0;
   for (const f of files) { if (MEDIA_FILE_RE.test(f)) hidden += 1; else if (keep.length < max) keep.push(f); }
   return { files: keep, hidden };
@@ -711,6 +716,11 @@ function verify() {
   const needJudge = passed && (policy.required || judgeAll) && d.all.some((f) => !violating.includes(f) && (judgeAll || isReviewableFile(f)));
   delete run.reviews; fs.rmSync(path.join(runDir(run.id), 'judge.md'), { force: true });
   run.reviewRequired = needJudge;
+  // Review lenses (R9): a big code change also gets the reviewer in narrow, parallel lenses (tests, performance).
+  // standard recommends them, strict requires them, light skips them.
+  const lensRule = strictnessRules(run.strictness).lenses || 'off';
+  run.lenses = needJudge && lensRule !== 'off' ? pickLenses(d.all.filter((f) => !violating.includes(f)), config) : [];
+  run.lensesRequired = run.lenses.length > 0 && lensRule === 'required';
   // Visual gate: a passing check cannot show that changed UI looks right. Until a human confirms it, or a screenshot is attached
   // as evidence, the run is not DONE (config.review.visual: false turns the gate off).
   delete run.visual;
@@ -747,6 +757,7 @@ function verify() {
     ...(attributionWarnings.length ? { attributionWarnings } : {}),
     patchSafety: { blocking: safety.blocking, warnings: safety.warnings },
     plantedInstructions: planted,
+    changed: cleanChanged.slice(0, 200),
     ...(diagnosis ? { diagnosis } : {}),
     ...(rawTrace ? { trace: clipErrorTrace(rawTrace, 4000) } : {})
   };
@@ -874,6 +885,11 @@ function judge() {
   if (!['PASSED', 'REVIEW_BLOCKED'].includes(run.status)) die(`Run ${run.id} is ${run.status}; the judge only reviews a run the controller verified (PASSED).`);
   const agent = flag('--agent') || 'reviewer';
   if (!JUDGE_AGENTS.includes(agent)) die(`--agent must be one of: ${JUDGE_AGENTS.join(', ')}`);
+  const lens = given('--lens') ? String(flag('--lens') || '').trim().toLowerCase() : '';
+  if (given('--lens') && !Object.hasOwn(REVIEW_LENSES, lens)) die(`--lens must be one of: ${Object.keys(REVIEW_LENSES).join(', ')}`);
+  if (lens && agent !== 'reviewer') die('--lens is a focus for the reviewer; the security agent has its own review (--agent security, no lens).');
+  if (has('--prompt')) { console.log(judgePrompt(run, { agent, lens })); return; }
+  const key = lens ? lensKey(lens) : agent;
   let raw = flag('--verdict');
   if (given('--file')) raw = readInput({ fileFlags: ['--file'], what: 'judge verdict' }).raw;
   if (raw === '-' || has('--stdin')) raw = readInput({ inline: '-', what: 'judge verdict' }).raw;
@@ -881,14 +897,14 @@ function judge() {
   const parsedVerdict = parseJudgeVerdict(raw, { agent });
   const { verdict } = parsedVerdict;
   const errors = [...parsedVerdict.errors];
-  const contractCheck = agent === 'reviewer' && verdict ? checkContractAnswer(run.doneContract, verdict.contract) : { errors: [], unmet: [], items: [] };
+  const contractCheck = agent === 'reviewer' && !lens && verdict ? checkContractAnswer(run.doneContract, verdict.contract) : { errors: [], unmet: [], items: [] };
   if (contractCheck.errors.length) { errors.push(...contractCheck.errors); die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}\n${CONTRACT_VERDICT_FORMAT}`); }
   if (!verdict) die(`INVALID VERDICT from ${agent} (nothing recorded; ask the agent to answer in the required format):\n  - ${errors.join('\n  - ')}\n${JUDGE_FORMAT}${run.doneContract && agent === 'reviewer' ? `\n${CONTRACT_VERDICT_FORMAT}` : ''}`);
   const minScore = Number.isInteger(config.review?.minScore) ? config.review.minScore : JUDGE_DEFAULT_MIN_SCORE;
-  const decision = decideJudge(verdict, { minScore, ui: Boolean(run.uiChanged), agent });
+  const decision = decideJudge(verdict, { minScore, ui: Boolean(run.uiChanged), agent: key });
   if (contractCheck.unmet.length) { decision.reasons.push(`done contract not met: ${contractCheck.unmet.join(', ')}`); decision.approved = false; }
   if (contractCheck.items.length) verdict.contract = contractCheck.items; else delete verdict.contract;
-  run.reviews = { ...(run.reviews || {}), [agent]: { at: new Date().toISOString(), ...verdict, approved: decision.approved, reasons: decision.reasons } };
+  run.reviews = { ...(run.reviews || {}), [key]: { at: new Date().toISOString(), ...verdict, approved: decision.approved, reasons: decision.reasons } };
   const blockedBy = Object.entries(run.reviews).filter(([, r]) => !r.approved).map(([a]) => a);
   run.status = blockedBy.length ? 'REVIEW_BLOCKED' : 'PASSED';
   saveRun(run);
@@ -900,14 +916,33 @@ function judge() {
   }
   if (!blockedBy.length) completeIfReviewed(run);
   if (!decision.approved && (config.memory || {}).autoLessons !== false && !String(run.id).startsWith('V-test')) {
-    try { remember(`Judge (${agent}) blocked "${run.title}": ${decision.reasons[0]}${verdict.findings[0] ? ` — ${verdict.findings[0].issue.slice(0, 120)}` : ''}.`, FILES.autoLessons); } catch { /* memory is best effort */ }
+    try { remember(`Judge (${key}) blocked "${run.title}": ${decision.reasons[0]}${verdict.findings[0] ? ` — ${verdict.findings[0].issue.slice(0, 120)}` : ''}.`, FILES.autoLessons); } catch { /* memory is best effort */ }
   }
   console.log(text);
   console.log(blockedBy.length
     ? `\nREVIEW_BLOCKED: send the findings to the responsible lead, then run: node .harness/visible.mjs verify ${run.id} (and judge it again).`
     : judgeApproved(run) && visualPending(run) ? `\nJUDGE APPROVED, but the run is NOT DONE: the changed UI still needs a visual review. ${gateHow(run)}`
-    : judgeApproved(run) ? '\nJUDGE APPROVED: the human reviews the diff and decides whether to commit.' : '\nRecorded. The reviewer verdict is still needed: node .harness/visible.mjs judge ' + run.id + ' --agent reviewer --file <report>');
+    : judgeApproved(run) ? '\nJUDGE APPROVED: the human reviews the diff and decides whether to commit.'
+    : !run.reviews.reviewer ? '\nRecorded. The reviewer verdict is still needed: node .harness/visible.mjs judge ' + run.id + ' --agent reviewer --file <report>'
+    : `\nRecorded. Still needed (strictness strict, big change): the review lens${lensesPending(run).length > 1 ? 'es' : ''} ${lensesPending(run).join(', ')} (node .harness/visible.mjs judge ${run.id} --prompt --lens <name>, then judge ${run.id} --lens <name> --file <report>).`);
   process.exit(blockedBy.length ? 1 : 0);
+}
+
+/** The ready-made prompt for a read-only judge (the reviewer, one of its lenses, or security), so every editor asks the same way. */
+function judgePrompt(run, { agent = 'reviewer', lens = '' } = {}) {
+  const files = run.lastVerify?.changed?.length ? run.lastVerify.changed : (run.assignments || []).flatMap((a) => a.files || []);
+  const who = lens ? `the read-only reviewer, in the ${lens.toUpperCase()} lens` : agent === 'security' ? 'the read-only security reviewer' : 'the read-only reviewer';
+  const focus = lens ? `YOUR LENS (read the whole diff, but only through this lens; another reviewer covers the rest, so do not repeat general findings): ${REVIEW_LENSES[lens]}.\nScore the rubric as usual; your findings, weak points and NEEDS_FIX are about this lens.`
+    : agent === 'security' ? 'Focus: input handling, auth and permissions, file and network access, secrets, injection, and dependencies.' : '';
+  return [`You are ${who} for editor run ${run.id}. Read only: never edit, create or delete a file.`,
+    UNTRUSTED_CONTENT_RULE,
+    `The owner's goal: ${run.goal || run.title}`,
+    run.acceptanceCriteria?.length ? `Acceptance criteria:\n${run.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
+    `Changed files (read each one and its git diff):\n${files.map((f) => `- ${f}`).join('\n') || '- (see git diff)'}`,
+    `The controller's check passed: ${run.check?.cmd || '(none)'}. A passing check is not proof that the change is good.`,
+    focus,
+    run.doneContract?.criteria?.length && agent === 'reviewer' && !lens ? `${formatContract(run.doneContract, { heading: 'Done contract (answer every criterion):' }).join('\n')}\n${CONTRACT_VERDICT_FORMAT}` : '',
+    JUDGE_FORMAT].filter(Boolean).join('\n\n');
 }
 
 /** A run is DONE once the judge (when required) approved and the visual gate (when UI changed) is open: close the backlog item and drop the baseline copy. */

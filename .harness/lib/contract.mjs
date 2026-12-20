@@ -26,16 +26,16 @@ export const ALWAYS_STRICT = [
 ];
 
 const RULES = {
-  light: { contract: 'off', compactBrief: true, judgeEveryChange: false, intake: false },
-  standard: { contract: 'recommended', compactBrief: false, judgeEveryChange: false, intake: true },
-  strict: { contract: 'required', compactBrief: false, judgeEveryChange: true, intake: true }
+  light: { contract: 'off', compactBrief: true, judgeEveryChange: false, intake: false, lenses: 'off' },
+  standard: { contract: 'recommended', compactBrief: false, judgeEveryChange: false, intake: true, lenses: 'recommended' },
+  strict: { contract: 'required', compactBrief: false, judgeEveryChange: true, intake: true, lenses: 'required' }
 };
 
 /** What a level relaxes or adds, in words for the brief. */
 export const STRICTNESS_SUMMARY = {
   light: 'no done contract, short brief, no intake questions (the judge and visual gate follow config.review as usual)',
   standard: 'done contract recommended before assign, full brief, intake questions for features and UI',
-  strict: 'done contract required before assign, and the reviewer judges every change (docs-only and test-only too)'
+  strict: 'done contract required before assign, the reviewer judges every change (docs-only and test-only too), and big changes need the tests and performance review lenses'
 };
 
 /**

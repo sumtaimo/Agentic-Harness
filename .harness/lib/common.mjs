@@ -999,13 +999,19 @@ export function detectVerifyCmd(root, config = {}) {
 
 const SKIP_DIRS = new Set(['.git', '.harness', 'node_modules', 'dist', 'build', '.next', '.nuxt', '.svelte-kit', '.astro', 'coverage', '.venv', 'venv', '__pycache__', 'target', 'vendor']);
 
-export function listProjectFiles(root, max = 400) {
+// Files the installer wrote into a project: the named agents, the harness slash commands and the hook / rule pointers.
+// They are the harness, not the person's app, and right after install they fill a small project's file list and its git
+// hotspots. Prompts and repo summaries leave them out (skipScaffold); snapshots and scope checks still see every file.
+const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|security|orchestrator)\.md|\.claude\/commands\/harness(?:\.md|\/[^/]+\.md)|\.claude\/settings\.json|\.agents\/hooks\.json|\.cursor\/rules\/harness\.mdc|\.windsurfrules)$/;
+export function isHarnessScaffold(file) { return HARNESS_SCAFFOLD_RE.test(String(file || '').replace(/\\/g, '/')); }
+
+export function listProjectFiles(root, max = 400, { skipScaffold = false } = {}) {
+  const keep = (list) => { const l = skipScaffold ? list.filter((f) => !isHarnessScaffold(f)) : list; return { files: l.slice(0, max), total: l.length }; };
   try {
     // -z: raw paths. Without it git prints non-ASCII names (Khmer, Korean, accents) as "\341\236…", which matches no
     // file, so every snapshot, scope check and file list silently left those files out.
     const out = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-    const files = [...new Set(out.split('\0').filter((f) => f && !f.startsWith('.harness/')))];
-    return { files: files.slice(0, max), total: files.length };
+    return keep([...new Set(out.split('\0').filter((f) => f && !f.startsWith('.harness/')))]);
   } catch { /* not a git repo: walk */ }
   const files = [];
   const walk = (dir, rel) => {
@@ -1015,7 +1021,7 @@ export function listProjectFiles(root, max = 400) {
     }
   };
   walk(root, '');
-  return { files: files.slice(0, max), total: files.length };
+  return keep(files);
 }
 
 // Folders at depth 1 that hold helpers, samples or templates, not the app: their manifests never decide the stack.
@@ -1098,7 +1104,7 @@ export function detectStacks(root, files = []) {
  */
 export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
   const pkg = readJsonSafe(path.join(root, 'package.json'), null);
-  const { files, total } = listProjectFiles(root, maxFiles);
+  const { files, total } = listProjectFiles(root, maxFiles, { skipScaffold: true });
   if (!files.length && !pkg) return '';
 
   const stack = detectStacks(root, files);
@@ -1124,7 +1130,7 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
     const freq = new Map();
     for (const line of raw.split(/\r?\n/)) {
       const p = line.trim().replace(/\\/g, '/');
-      if (!p || p.startsWith('.harness/') || p.startsWith('.git/')) continue;
+      if (!p || p.startsWith('.harness/') || p.startsWith('.git/') || isHarnessScaffold(p)) continue;
       if (fs.existsSync(path.join(root, p))) freq.set(p, (freq.get(p) || 0) + 1);
     }
     hotspots = [...freq.entries()]

@@ -158,7 +158,8 @@ File Markdown ធម្មតា ៣ ក្នុង `.harness/memory/` សរ�
 - **សារដែលមកពេល AI កំពុងរវល់ ត្រូវកត់ទុក មិនបាត់ទេ។** `note --fix "…"` ដាក់ការកែនៅក្រោមជំហានបច្ចុប្បន្ន ហើយជំហាននោះ `done`
   មិនបានទេ រហូតដល់ការកែត្រូវដោះស្រាយ (`resolve N3 --how "…"`); `note --idea "…"` ទៅ `ROADMAP.md`; `note "…"` ធម្មតា
   ត្រូវទាយពីពាក្យ (អង់គ្លេស និងខ្មែរ) ហើយអ្វីដែលមិនច្បាស់រង់ចាំក្នុង inbox (`move N4 fix|idea|step`)។ ក្នុង Claude Code hook
-  `UserPromptSubmit` រំលឹក AI ពីជំហានបច្ចុប្បន្នរាល់សារ (វាមិនបង្ហាញអ្វីទេ ពេលគ្មានជំហានកំពុងធ្វើ)។
+  `UserPromptSubmit` រំលឹក AI ពីជំហានបច្ចុប្បន្នរាល់សារ (វាមិនបង្ហាញអ្វីទេ ពេលគ្មានជំហានកំពុងធ្វើ)។ Antigravity គ្មាន hook
+  ពេលផ្ញើសារទេ ដូច្នេះ hook `PreInvocation` (`plan.mjs hook --agy`) រំលឹកដូចគ្នា ម្តងក្នុងមួយសារថ្មី។
 - **`ROADMAP.md`៖ គំនិតសម្រាប់ពេលក្រោយ។** `promote R2` ធ្វើឱ្យគំនិតមួយក្លាយជាជំហានចុងក្រោយនៃផែនការ; `to-backlog P3 --files … --check …`
   ផ្ញើជំហានទៅ backlog ដើម្បីឱ្យ autopilot ធ្វើ។
 - **`HANDOFF.md`៖ cloud ↔ local (ឬពី editor មួយទៅមួយទៀត)។** `handoff --next "…" --note "…"` សរសេរ branch, commit, អ្វីដែលមិនទាន់ push

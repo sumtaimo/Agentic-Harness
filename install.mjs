@@ -737,7 +737,7 @@ else {
     fs.mkdirSync(path.dirname(dstPath), { recursive: true });
     if (!fs.existsSync(dstPath)) {
       fs.writeFileSync(dstPath, JSON.stringify(srcObj, null, 2) + '\n');
-      report.push('wrote  .agents/hooks.json (Antigravity SessionStart + PreToolUse guard + Stop gate)');
+      report.push('wrote  .agents/hooks.json (Antigravity SessionStart + PreToolUse guard + plan reminder + Stop gate)');
     } else {
       try {
         const mine = JSON.parse(fs.readFileSync(dstPath, 'utf8'));
@@ -918,19 +918,17 @@ console.log(`
 Done. Your project now has the agentic harness. The workflow:
   human -> controller (task, charter, backlog, team) -> orchestrator (your editor session) -> named agents -> verify -> report to you
 Next steps:
-  1. Open the menu:    node .harness/start.mjs       (interactive launcher + live status)
-     Check setup:      node .harness/doctor.mjs      (needs Node 18+ and one AI engine, e.g. Claude Code, logged in)
-     Allow your AI tools once (headless runs use only allowed ones):  node .harness/engines.mjs     usage later:  node .harness/usage.mjs
-                       several engines (claude, agy, codex)? see docs/MULTI-MODEL-SETUP.md in the harness repo, then  node .harness/team.mjs auto-assign
-  2. Fill the charter: describe your project goals in .harness/charter.md ("Project objectives"); see the team with  node .harness/team.mjs show
-     Fill the product foundation (short, plain words, PO / BA / UX): docs/foundation/product.md, domain.md, brand.md  (blank "(fill me)" lines)
-  3. Prompt it:
-       in Claude Code:  open the folder, accept the trust dialog once, restart the session so it loads the agents, then type
-                        /harness:run <what you want done>     (the named agents appear working in your session; you get a report)
-                        /harness:auto                         (autonomous: works through the READY backlog by itself)
-       in Antigravity / Cursor / VS Code:  run  node .harness/hook-session.mjs --brief  or Tasks: Run Task -> Harness: Start Menu (interactive)
-       in a terminal:   node .harness/start.mjs                   (numbered menu) or  node .harness/daemon.mjs  (watch live screen)
-                        node .harness/dispatch.mjs --goal "<what you want>" --hierarchy --max-cost 2 --wait
+  1. Check the setup, then allow your AI tool once (it spends your own quota):
+       node .harness/doctor.mjs        then        node .harness/engines.mjs
+  2. Tell it about the project in plain words: the "(fill me)" lines in .harness/charter.md ("Project objectives") and in
+     docs/foundation/product.md, domain.md, brand.md (your editor AI can ask you the questions and fill them in).
+  3. Ask for work in plain words:
+       Claude Code:   open the folder, accept the trust dialog once, restart the session, then type
+                      /harness <what you want done>     (it picks the right flow and shows the named agents working)
+                      /harness:simple <your idea>       (for people who do not code: plain steps, results in plain words)
+       Antigravity, Cursor, VS Code:  just ask your AI; it follows AGENTS.md  (current state: node .harness/hook-session.mjs --brief)
+       Terminal:      node .harness/start.mjs   (numbered menu and live status)
+  Several AI tools (claude, agy, codex)? See docs/MULTI-MODEL-SETUP.md in the harness repo, then  node .harness/team.mjs auto-assign
   Autonomous mode is ON by default; it only acts on READY tasks you add. Turn it off: set "- autonomous: off" in .harness/charter.md
   (or install with  --autonomous off ). Every file above is plain text in your project; nothing is installed globally.`);
 

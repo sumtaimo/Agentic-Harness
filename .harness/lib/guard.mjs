@@ -228,10 +228,36 @@ export function reviewPolicy(config = {}) {
   };
 }
 
-/** Did every required judge approve this editor run? (reviewer always; security too when it gave a verdict) */
+/**
+ * Review lenses (big changes only): the read-only reviewer reads the same diff again with one narrow focus, each lens in
+ * its own parallel run, merged by the orchestrator. A lens finds what a general review skims past on a large diff. No new
+ * role or agent: it is the reviewer with a focused prompt (`visible.mjs judge <run> --prompt --lens tests`), and its verdict
+ * is recorded as "reviewer:<lens>". Security keeps its own agent (`--agent security`).
+ */
+export const REVIEW_LENSES = Object.freeze({
+  tests: 'tests: every changed behavior has a test that would FAIL if the change broke; edge cases (empty, error, limits, reload) are covered; no test was weakened, skipped or made to assert nothing',
+  performance: 'performance: work that grows with the data (a loop inside a loop, a file read, query or network call inside a loop, sync I/O on a hot path, unbounded lists or memory, a missing limit or pagination), and anything slower than the code it replaced'
+});
+/** A change is "big" from this many changed reviewable files (config.review.lensMinFiles may raise or lower it). */
+export const LENS_MIN_FILES = 6;
+export const lensKey = (lens) => `reviewer:${lens}`;
+
+/** The lenses a verified change should get: none for a small change; tests + performance once it touches code files at scale. */
+export function pickLenses(files = [], config = {}) {
+  const min = Number.isInteger(config.review?.lensMinFiles) && config.review.lensMinFiles >= 2 ? config.review.lensMinFiles : LENS_MIN_FILES;
+  return files.filter((f) => isReviewableFile(f)).length >= min ? Object.keys(REVIEW_LENSES) : []; // code files only (docs and tests are not counted)
+}
+
+/** Required lenses that have no approving verdict yet (empty when lenses are only recommended). */
+export function lensesPending(run) {
+  if (!run?.lensesRequired) return [];
+  return (run.lenses || []).filter((l) => !run.reviews?.[lensKey(l)]?.approved);
+}
+
+/** Did every required judge approve this editor run? (reviewer always; security and any lens too when they gave a verdict; required lenses must have one) */
 export function judgeApproved(run) {
   const reviews = run?.reviews || {};
-  return Boolean(reviews.reviewer?.approved) && Object.values(reviews).every((r) => r.approved);
+  return Boolean(reviews.reviewer?.approved) && Object.values(reviews).every((r) => r.approved) && lensesPending(run).length === 0;
 }
 
 /** A changed file that renders as UI: passing tests do not prove it looks right. */

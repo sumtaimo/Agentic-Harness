@@ -33,7 +33,11 @@ try { config = loadConfig(); ok('.harness/config.json is valid'); } catch (e) { 
 try {
   execFileSync('git', ['--version'], { stdio: 'ignore' });
   try { execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: ROOT, stdio: 'ignore' }); ok('Git repository with commits (undo is possible)'); }
-  catch { warn('This folder is not a git repository yet. Recommended so you can undo AI changes: run  git init && git add -A && git commit -m start'); }
+  catch {
+    let inRepo = false; try { inRepo = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true'; } catch { /* no repository */ }
+    warn(inRepo ? 'This git repository has no commit yet, so there is nothing to undo back to. Recommended: run  git add -A && git commit -m start'
+      : 'This folder is not a git repository yet. Recommended so you can undo AI changes: run  git init && git add -A && git commit -m start');
+  }
 } catch { warn('Git is not installed. The harness works without it, but you cannot easily undo AI changes. Install from https://git-scm.com'); }
 
 console.log('\nAI engines — installed? and does "<engine> --help" list every flag in config.json?');

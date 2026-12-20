@@ -17,6 +17,9 @@ Managed with `node .harness/plan.mjs` (hand edits are fine: keep the `- [ ] P1 â
 - [x] P10 dirtyGitFiles paths are repo-root relative when the project is a subfolder of a bigger git repository
 - [x] P11 Done contract: before leads start, the reviewer agrees the acceptance criteria and how each is checked (published sprint-contract pattern, 2026-03)
 - [x] P12 Strictness levels: let a project relax scaffolding steps a stronger model may not need, while scope, verify, charter and memory safety stay strict
+- [x] P13 Big changes only: reviewer lenses in parallel (security, performance, tests), each read-only, merged by the orchestrator
+- [x] P14 Antigravity and other editors: a prompt-time plan reminder like the Claude Code UserPromptSubmit hook, once their hook events allow it
+- [x] P15 Fresh-install fixes: shorter next steps with /harness, no harness scaffolding in prompts and repo summary, doctor names a repository with no commit
 
 ## Inbox
 

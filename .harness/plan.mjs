@@ -22,6 +22,7 @@
  *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
  *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
  *   node .harness/plan.mjs hook                    (Claude Code UserPromptSubmit hook) reminds the AI of the current step
+ *   node .harness/plan.mjs hook --agy              (Antigravity PreInvocation hook) the same reminder, once per new user message
  *   node .harness/plan.mjs simple prompt "<goal in plain words>"   simple mode: print the analyst's prompt (read-only agent)
  *   node .harness/plan.mjs simple add --from <file>  add the analyst's plain-language steps (JSON) to PLAN.md
  *
@@ -33,10 +34,31 @@ const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'show';
 
 if (cmd === 'hook') { // must be fast and must never block or fail a prompt
+  const agy = argv.includes('--agy');
+  let out = agy ? '{}' : '';
   try {
-    if (process.env.HARNESS_WORKER !== '1') { const { promptHint } = await import('./lib/plan.mjs'); const h = promptHint(); if (h) console.log(h); }
+    if (process.env.HARNESS_WORKER !== '1') {
+      const { promptHint, agyPlanHook } = await import('./lib/plan.mjs');
+      if (agy) out = agyPlanHook(await readStdin(), promptHint);
+      else out = promptHint();
+    }
   } catch { /* a hook never fails the prompt */ }
+  if (out) console.log(out);
   process.exit(0);
+}
+
+/** The hook's JSON input (Antigravity sends one object on stdin); '' when nothing comes within a second. */
+async function readStdin() {
+  if (process.stdin.isTTY) return '';
+  return new Promise((resolve) => {
+    let data = '';
+    const done = () => resolve(data);
+    const t = setTimeout(done, 1000);
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => { data += c; if (data.length > 1024 * 1024) { clearTimeout(t); done(); } });
+    process.stdin.on('end', () => { clearTimeout(t); done(); });
+    process.stdin.on('error', () => { clearTimeout(t); done(); });
+  });
 }
 
 helpIfAsked(import.meta.url);
