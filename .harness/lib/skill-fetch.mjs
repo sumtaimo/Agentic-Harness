@@ -6,6 +6,8 @@
  * How (controller only, before a task's workers start; never inside a worker):
  *  - the registry is Skill Foundry's `list --json` (every ready skill with its roles and keywords, installed or not),
  *    cached in .harness/skill-registry.json (git-ignored): 6 hours when it worked, 1 hour when it failed (delete the file to look again now);
+ *    an older list that worked (up to STALE_MAX_MS) is used at once while a detached process refreshes it, so a brief never
+ *    waits for npx (10-60 s on Windows) just because the list is a few hours old;
  *  - a skill is fetched when it is NOT installed, its roles include the worker's role, and one of its keywords appears in
  *    the worker's task as a whole word (the same rule as installed skills, SKILL_KEYWORD_MATCH);
  *  - each worker fetches only what makes ITS OWN top SKILL_LIMIT_PER_WORKER (2) skills; a skill two workers need is
@@ -16,7 +18,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { ROOT, winCommandLine } from './common.mjs';
 import { matchSkills } from './governance.mjs';
 
@@ -24,6 +27,7 @@ export const MAX_PER_TASK = 6; // safety cap for a whole task (2 per worker × u
 export const ADD_TIMEOUT_MS = 90000; // npx github:… can take 10-60 s cold; the task never waits longer for a skill
 export const REGISTRY_OK_MS = 6 * 60 * 60 * 1000; // was 24 h: a skill released today reached projects only tomorrow (found in a real trial)
 export const REGISTRY_FAIL_MS = 60 * 60 * 1000;
+export const STALE_MAX_MS = 7 * 24 * 60 * 60 * 1000; // a list that worked is good enough to start a task with for a week, while it refreshes
 
 const cacheFile = (root) => path.join(root, '.harness', 'skill-registry.json');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -64,15 +68,43 @@ export function parseRegistry(text) {
 }
 
 /** The registry, from the cache or (when old) from `list --json`. Returns { skills: [] | null, source }. Never throws. */
-export function loadRegistry({ root = ROOT, env = process.env, now = Date.now() } = {}) {
+export function loadRegistry({ root = ROOT, env = process.env, now = Date.now(), staleOk = false } = {}) {
   try {
     const c = readJson(cacheFile(root));
     if (c && Number.isFinite(c.at) && now >= c.at && now - c.at < (c.ok ? REGISTRY_OK_MS : REGISTRY_FAIL_MS)) return { skills: c.ok ? c.skills : null, source: 'cache' };
+    // Stale while it refreshes: an old list that worked is used now; one detached process refreshes it in the background.
+    if (staleOk && c?.ok && Array.isArray(c.skills) && now >= c.at && now - c.at < STALE_MAX_MS) {
+      const busy = Number.isFinite(c.refreshingAt) && now - c.refreshingAt < ADD_TIMEOUT_MS;
+      const failedLately = Number.isFinite(c.refreshFailedAt) && now - c.refreshFailedAt < REGISTRY_FAIL_MS;
+      if (!busy && !failedLately) refreshInBackground(root, env, c, now);
+      return { skills: c.skills, source: 'stale' };
+    }
     const r = foundryRun(['list', '--json'], { root, env, timeoutMs: ADD_TIMEOUT_MS });
     const skills = !r.error && r.status === 0 ? parseRegistry(r.stdout) : null;
     try { fs.writeFileSync(cacheFile(root), `${JSON.stringify(skills ? { at: now, ok: true, skills } : { at: now, ok: false })}\n`); } catch { /* read-only */ }
     return { skills, source: skills ? 'live' : 'failed' };
   } catch { return { skills: null, source: 'failed' }; }
+}
+
+/** Start one detached `--refresh-registry` process (it outlives this command; marked in the cache so only one runs). */
+function refreshInBackground(root, env, cache, now) {
+  try {
+    fs.writeFileSync(cacheFile(root), `${JSON.stringify({ ...cache, refreshingAt: now })}\n`);
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--refresh-registry', root], { cwd: root, env, detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => { /* no refresh this time: the stale list still works */ });
+    child.unref();
+  } catch { /* read-only folder or no spawn: keep the stale list */ }
+}
+
+// `node skill-fetch.mjs --refresh-registry <root>`: the background refresh (a fresh lookup; the cache is rewritten).
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === '--refresh-registry') {
+  const root = path.resolve(process.argv[3] || ROOT);
+  const r = foundryRun(['list', '--json'], { root, timeoutMs: ADD_TIMEOUT_MS });
+  const skills = !r.error && r.status === 0 ? parseRegistry(r.stdout) : null;
+  // A failed refresh keeps the old list that worked (marked, so the next try waits an hour); never replaces it with nothing.
+  const old = readJson(cacheFile(root)) || {};
+  const next = skills ? { at: Date.now(), ok: true, skills } : { ...old, refreshingAt: undefined, refreshFailedAt: Date.now() };
+  try { fs.writeFileSync(cacheFile(root), `${JSON.stringify(next)}\n`); } catch { /* read-only */ }
 }
 
 /**
@@ -107,7 +139,7 @@ export function fetchSkillsOnDemand(subtasks, installedNames, { root = ROOT, env
   try {
     if (skillFetchOff(root, env)) return { fetched: [], wanted: [], skipped: 'off' };
     if (!(subtasks || []).some((s) => (s.resolvedRole || s.role) && s.prompt)) return { fetched: [], wanted: [], skipped: 'no worker with a role' };
-    const reg = loadRegistry({ root, env, now });
+    const reg = loadRegistry({ root, env, now, staleOk: true });
     if (!reg.skills) return { fetched: [], wanted: [], skipped: 'registry unavailable (offline, or Skill Foundry without list --json)' };
     const wanted = pickSkills(subtasks, reg.skills, installedNames, max);
     if (!wanted.length) return { fetched: [], wanted: [], skipped: null };

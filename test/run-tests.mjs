@@ -8611,6 +8611,49 @@ await test('short AGENTS.md: a map of about 100 lines with the details in .harne
   }
 });
 
+await test('R3 skill list: an old list that worked is used at once while one detached process refreshes it (a brief never waits for npx); a failed refresh keeps the old list; too old or never worked still looks up live', async () => {
+  const sf = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'skill-fetch.mjs')).href);
+  const d = sandbox();
+  const fake = path.join(d, 'fake-foundry.mjs');
+  fs.writeFileSync(fake, `if (process.env.FAKE_FAIL === '1') process.exit(3); console.log(JSON.stringify([{ name: process.env.FAKE_NAME, roles: ['BA_ANALYST'], keywords: ['journey'], description: 'x' }]));`);
+  const cache = path.join(d, '.harness', 'skill-registry.json');
+  const ask = (now, name, extra = {}) => sf.loadRegistry({ root: d, now, staleOk: true, env: { ...process.env, HARNESS_FOUNDRY_CMD: fake, FAKE_NAME: name, ...extra } });
+  const H = 3600 * 1000; const t0 = Date.now() - 8 * H;
+  let r = ask(t0, 'old-skill'); assert(r.source === 'live', JSON.stringify(r));
+  r = ask(t0 + 7 * H, 'new-skill');
+  assert(r.source === 'stale' && r.skills[0].name === 'old-skill' && Number.isFinite(json(cache).refreshingAt), 'the old list is used at once: ' + JSON.stringify(r));
+  assert(ask(t0 + 7 * H + 1000, 'new-skill').source === 'stale', 'a second call does not start another refresh');
+  const until = Date.now() + 15000;
+  while (Date.now() < until && json(cache).skills?.[0]?.name !== 'new-skill') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert(json(cache).skills[0].name === 'new-skill' && json(cache).ok === true, 'the background refresh wrote the new list: ' + fs.readFileSync(cache, 'utf8'));
+  // a failed refresh keeps the old list
+  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() - 7 * H, ok: true, skills: [{ name: 'kept', roles: [], keywords: [], description: '' }] }));
+  assert(ask(Date.now(), 'x', { FAKE_FAIL: '1' }).skills[0].name === 'kept', 'stale list used');
+  const u2 = Date.now() + 15000;
+  while (Date.now() < u2 && !json(cache).refreshFailedAt) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert(json(cache).ok === true && json(cache).skills[0].name === 'kept' && json(cache).refreshFailedAt, 'failed refresh keeps the list: ' + fs.readFileSync(cache, 'utf8'));
+  // too old: a live lookup
+  fs.writeFileSync(cache, JSON.stringify({ at: Date.now() - 8 * 24 * H, ok: true, skills: [{ name: 'ancient', roles: [], keywords: [], description: '' }] }));
+  assert(ask(Date.now(), 'fresh').source === 'live', 'older than a week looks up live');
+  assert(sf.loadRegistry({ root: d, now: Date.now() + 7 * H, env: { ...process.env, HARNESS_FOUNDRY_CMD: fake, FAKE_NAME: 'direct' } }).source === 'live', 'without staleOk the old behaviour stays');
+});
+
+await test('R8 stronger-model advisor: off by default; with config.advisor.onRepeatFailure the same failure twice asks a read-only call on the high tier once, and its advice reaches the next workers', () => {
+  const failRt = `node -e "console.error(\\"TypeError: Cannot read properties of undefined (reading 'x')\\\\n    at run (src/calc.js:8:5)\\"); process.exit(1)"`;
+  const job = { id: 'adv', title: 'advisor', verifyCmd: failRt, subtasks: [{ id: 'w', targetFiles: ['src/calc.js'], prompt: 'WRITE src/calc.js export const x = 1;' }] };
+  const off = sandbox(); drop(off, job); runOnce(off);
+  assert(!fs.existsSync(path.join(off, '.mock-prompts', 'advisor.txt')) && !promptOf(off, 'w').includes('ADVICE FROM A STRONGER MODEL'), 'off by default: no extra call');
+  const on = sandbox(); setCfg(on, { advisor: { onRepeatFailure: true, tier: 'high' } });
+  drop(on, job); runOnce(on);
+  const calls = fs.readFileSync(path.join(on, '.mock-prompts', 'advisor-calls.txt'), 'utf8').trim().split('\n');
+  const adv = fs.readFileSync(path.join(on, '.mock-prompts', 'advisor.txt'), 'utf8');
+  assert(calls.length === 1 && /READ ONLY/.test(adv) && /THE SAME FAILURE, TWICE IN A ROW/.test(adv) && /TypeError/.test(adv), 'one advisor call, read-only, with the failure: ' + calls.join('|'));
+  assert(/ALLOWED=Read,Glob,Grep/.test(calls[0]), 'read-only tools: ' + calls[0]);
+  const last = promptOf(on, 'w');
+  assert(last.includes('[ADVICE FROM A STRONGER MODEL') && last.includes('MOCK ADVICE: the import path is wrong'), last.slice(-1500));
+  assert(log(on).some((e) => e.phase === 'ADVISOR') && log(on).some((e) => e.phase === 'ADVISOR_ADVICE'), 'logged');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

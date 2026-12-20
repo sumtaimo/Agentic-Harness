@@ -104,6 +104,14 @@ if (prompt.startsWith('[HARNESS JUDGE]')) {
   process.exit(0);
 }
 
+// ADVISOR mode (stronger-model advice after the same failure twice): a fixed piece of advice, the prompt saved.
+if (prompt.startsWith('[HARNESS ADVISOR]')) {
+  fs.appendFileSync(path.join(MP, 'advisor-calls.txt'), `${process.argv.slice(2).join(' ')}\n`);
+  fs.writeFileSync(path.join(MP, 'advisor.txt'), prompt);
+  console.log(JSON.stringify({ type: 'result', is_error: false, result: 'MOCK ADVICE: the import path is wrong; fix src/calc.js line 8 instead of retrying the same edit.', total_cost_usd: 0 }));
+  process.exit(0);
+}
+
 // Planner mode: echo back the plan embedded in the goal as "PLAN_JSON {...}" (one line).
 if (prompt.startsWith('[HARNESS PLANNER]')) {
   fs.appendFileSync(path.join(MP, 'planner-calls.txt'), `${process.argv.slice(2).join(' ')}\n`);

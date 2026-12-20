@@ -599,6 +599,7 @@ function buildWorkerPrompt(subtask, profileName, cwd, errorContext, gov = {}, cy
     subtask.interfaceContract ? `[SHARED INTERFACE CONTRACT — other workers build against exactly this; do not deviate]:\n${subtask.interfaceContract}` : '',
     Array.isArray(ac) && ac.length ? `[ACCEPTANCE CRITERIA]:\n${ac.map((c) => `- ${c}`).join('\n')}` : '',
     diagText ? `[FAILURE DIAGNOSIS]:\n${diagText}` : '',
+    diagnosis?.advice && errorContext ? `[ADVICE FROM A STRONGER MODEL (read-only advisor; the same failure came back, so try a different approach)]:\n${diagnosis.advice}` : '',
     errorContext ? `[PREVIOUS VERIFIER ERROR TO FIX]:\n${clipErrorTrace(errorContext, 6000)}` : '',
     cycle > 1 ? `[TWO-PHASE ROOT-CAUSE DIRECTIVE — cycle ${cycle}]:\nPhase 1 (read-only): state Symptom, Root Cause, and Blast Radius from the failure trace. Phase 2: apply the minimal root-cause fix — never hardcode returns, add test-input special cases, weaken assertions, disable validation, or swallow errors.` : '',
     `[TASK INSTRUCTIONS]:\n${subtask.prompt}`
@@ -1485,6 +1486,42 @@ async function runJudgeGate(plan, task, cycle, gitCtx) {
   return { approved: decision.approved, ui: uiPending, trace: decision.approved ? '' : `JUDGE_BLOCKED — fix these review findings:\n${text}` };
 }
 
+/**
+ * Stronger-model advisor (R8, the published "advisor strategy"): when the SAME failure comes back and a cycle is left,
+ * a read-only call on a stronger tier (config.advisor.tier, default high) says why it keeps failing and one different
+ * approach; the advice goes into the next workers' prompts. Off unless config.advisor.onRepeatFailure is true (it spends
+ * quota). It never edits a file and never fails the task: no answer just means no advice.
+ */
+async function runAdvisor(task, plan, trace, diagnosis, cycle) {
+  const a = config.advisor || {};
+  if (a.onRepeatFailure !== true || !diagnosis?.repeat || cycle >= MAX_CYCLES) return '';
+  const tier = ['fast', 'medium', 'high'].includes(a.tier) ? a.tier : 'high';
+  const prompt = [
+    '[HARNESS ADVISOR]',
+    `[UNTRUSTED CONTENT RULE]: ${UNTRUSTED_CONTENT_RULE}`,
+    '[READ ONLY]: never create, edit or delete a file, and run nothing. You advise the workers who try again.',
+    `[TASK]: ${plan.title || task.title || plan.taskId}\n${task.goal || ''}`,
+    `[WORKER INSTRUCTIONS]:\n${(plan.subtasks || []).filter((x) => x.prompt).map((x) => `- ${x.id} (${(x.targetFiles || []).join(', ') || 'no files'}): ${clipErrorTrace(x.prompt, 1200)}`).join('\n')}`,
+    `[CHECK]: ${plan.verifyCmd || '(none)'}`,
+    `[THE SAME FAILURE, TWICE IN A ROW]:\n${clipErrorTrace(trace, 6000)}`,
+    `[DIAGNOSIS]:\n${formatDiagnosis(diagnosis)}`,
+    '[ANSWER]: at most 10 plain lines: why this keeps failing (the root cause, with file:line where you can), and ONE different approach the workers should take next. No code blocks longer than 5 lines.'
+  ].join('\n\n');
+  writeState({ lastGateStatus: `Advisor: asking a ${tier}-tier model why the same failure came back` });
+  logTelemetry('ADVISOR', `Same failure twice: asking the ${tier} tier for advice (cycle ${cycle})`, { cycle, tier });
+  try {
+    const r = await spawnEngine({
+      id: `advisor-${plan.taskId || 'task'}`, engine: task.engine, prompt, cwd: plan.verifyCwd || plan.workRoot || ROOT,
+      timeoutMs: config.workerTimeoutMs || 300000, allowedTools: ['Read', 'Glob', 'Grep'],
+      disallowedTools: (plan.subtasks || [])[0]?.deniedTools || [],
+      tier: { tier, reasons: ['advisor: the same failure came back'] }, model: null
+    });
+    const text = String(r.output || '').trim().split('\n').slice(0, 14).join('\n').slice(0, 2000);
+    if (text) logTelemetry('ADVISOR_ADVICE', text.split('\n')[0].slice(0, 200), { cycle });
+    return text;
+  } catch (e) { logTelemetry('ADVISOR_FAILED', e.message, { cycle }); return ''; }
+}
+
 /** Tracked files currently modified/deleted/staged in git, or null when not a git repository. */
 async function dirtyTrackedFiles(root) {
   const entries = gitStatusEntries(root, { untracked: false });
@@ -1869,6 +1906,8 @@ async function executeSquareCycle(taskFile) {
         signature: errorDiagnosis.signature,
         likelyOwners: errorDiagnosis.likelyOwners
       });
+      const advice = await runAdvisor(task, plan, verification.trace, errorDiagnosis, cycle);
+      if (advice) errorDiagnosis.advice = advice;
       lastErrorTrace = verification.trace;
       errors.push(verification.trace);
       logTelemetry('SQUARE_RETRY', `Cycle ${cycle} failed verification; feeding trace to Planner`, { cycle, trace: lastErrorTrace.slice(0, 4000) });

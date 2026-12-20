@@ -301,6 +301,9 @@ Rules for you when dispatching:
   (or the VS Code task "Harness: 1. Start (live screen)", which shows it automatically).
 - After `--wait` finishes, read the session note it prints (`.harness/memory/sessions/…`) and
   explain the outcome to the user in plain words.
+- **Stronger-model advisor (off by default; it spends quota):** with `"advisor": { "onRepeatFailure": true, "tier": "high" }` in
+  `config.json`, the same failure twice makes the controller ask a read-only call on that tier why, and the next workers get
+  its advice. Turn it on only with the user's OK.
 - On `HALTED_HITL_REQUIRED` or `REJECTED`: do **not** silently retry. The scoped files have
   already been restored. Explain the last error (from the session note, or
   `.harness/failed/<id>-<time>.trace.txt`) and ask the user what to do.

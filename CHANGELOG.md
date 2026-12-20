@@ -39,6 +39,13 @@ the entries newer than the version you had.
   without it suggests it. `quick` passes it on.
 - **Leads know how they are judged.** Each lead's prompt names the controller's real check and asks for the exact names,
   the edge cases and no weakened tests.
+- **Stronger-model advisor (R8, headless runs, off by default).** `"advisor": { "onRepeatFailure": true, "tier": "high" }`
+  in `config.json`: when the same failure comes back and a cycle is left, a read-only call on that tier says why it keeps
+  failing and one different approach, and the next workers get that advice. It spends quota, so it stays off until a
+  project turns it on.
+- **Briefs no longer wait for the Skill Foundry list (R3).** An old list that worked (up to a week) is used at once while
+  one background process refreshes it (before, a brief could wait 10-60 s on Windows for `npx`); a failed refresh keeps
+  the old list instead of losing it.
 - **A short AGENTS.md.** It was 405 lines (46 KB) that every AI read at the start of every session; it is now a map of
   about 100 lines (8 KB) with the rules that always hold, the start routine and the editor flow, and points to
   `.harness/GUIDE.md` (the full reference, opened by section) for the rest. Current practice for agent instruction files
@@ -47,13 +54,15 @@ the entries newer than the version you had.
   forever. Now an install replaces it (the whole file, or the marked harness section of a project's own AGENTS.md) when
   nobody edited it; an edited one is kept and the new text is written to `.harness/AGENTS.new.md` to merge.
 - **Upgrade.** Rerun the installer: it updates AGENTS.md as above and the harness entry in `.agents/hooks.json` (your own
-  hooks there are kept). No configuration or permission change.
+  hooks there are kept). New installs get an `advisor` block in `config.json`, off; an existing project without it
+  behaves as before. No permission change.
 
 **សង្ខេបជាភាសាខ្មែរ** — ការផ្លាស់ប្តូរធំ (ឯកសារកូដ ៦ ឬច្រើន)៖ reviewer អានម្តងទៀតតាម "lens" ពីរស្របគ្នា (tests និង performance)
 ណែនាំក្នុង standard តម្រូវក្នុង strict។ `judge --prompt` ផ្តល់ prompt ស្រាប់សម្រាប់ reviewer។ Antigravity រំលឹកជំហានផែនការម្តងក្នុងមួយសារថ្មី។
 ការដំឡើងថ្មីស្រួលជាង៖ ជំហានបន្ទាប់ខ្លី ចាប់ផ្តើមដោយ `/harness`, prompt លែងរាយឯកសាររបស់ harness ខ្លួនឯង, doctor និង team show ប្រាប់ត្រឹមត្រូវ។
 ពីការស្រាវជ្រាវ៖ loop check (agent កែឯកសារដដែល ៨ ដង ទទួលបានការរំលឹកឱ្យប្តូរវិធី), `brief --check-first` (រត់ check មុនចាប់ផ្តើម ដើម្បីដឹងថាវាខូចស្រាប់ឬអត់),
 ហើយ lead នីមួយៗដឹងថាការងាររបស់វាត្រូវបានវិនិច្ឆ័យដោយ check អ្វី។
+ទីប្រឹក្សា model ខ្លាំងជាង (បិទជាមុន) ពេល check ធ្លាក់ដដែលពីរដង; brief លែងរង់ចាំបញ្ជី Skill Foundry។
 AGENTS.md ខ្លីជាងមុន (405 → ប្រហែល 100 បន្ទាត់) ព័ត៌មានលម្អិតនៅ `.harness/GUIDE.md`; ការដំឡើងឡើងវិញធ្វើបច្ចុប្បន្នភាព AGENTS.md ដែលមិនទាន់កែដោយដៃ។
 
 ## 1.0.55 — 2026-12-16
