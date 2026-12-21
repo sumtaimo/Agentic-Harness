@@ -21,10 +21,8 @@ The harness is a background controller that runs AI coding agents (Claude Code, 
 - **In the template repository itself** (it has `install.mjs` and `docs/MAINTAINING.md`): you MAINTAIN the harness. Its
   `lab` branch is the LAB (built and tried for real here); the `release` branch is the TEMPLATE users install and the
   landing page shows. Follow `docs/MAINTAINING.md`: every change passes `npm test` and `npm run audit`; the owner decides
-  each push, and only the owner's "release" copies `lab` to `release`. A change to what the skill library reads or
-  provides (skills, skill pointers, roles, the skill capability flags, how `install.mjs` calls it, `skillFetch`) is
-  risk-checked with the skill library's maintainers before it ships; when the owner mentions the skill library, read the
-  owner's local coordination notes first.
+  each push, and only the owner's "release" copies `lab` to `release`. The harness ships no skill library and downloads
+  no skills: people bring their own `SKILL.md` skills and link them to roles.
 
 ---
 
@@ -331,10 +329,11 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
   narrows on its own and the worker gets the union (never more than the role). A lead's `skills` list in `team.json`
   is added to: every skill for its role with `autoApply: true`, and every skill for its role whose `keywords` appear in
   the task as whole words or phrases (a plural is fine; "token" does not match "tokenizer"). BA expanding a `feature` and QA running a `hunt` get skills the same way (role + keywords). A worker without a role gets
-  no skills: give headless tasks one with `dispatch --role <ROLE>`. At most 2 skills reach one worker (best match first). A
-  skill from the skill library that is not installed yet but fits a worker's role and task is added by the controller before the
-  workers start ("automatic, then tell": the result names it and why); when you report a run, tell the user which
-  skills were added. A skill whose `roles` exclude the worker's role is never injected. Only skills in the explicit list may
+  no skills: give headless tasks one with `dispatch --role <ROLE>`. At most 2 skills reach one worker (best match first). The
+  harness downloads no skills. **Bring your own:** a skill in the open `SKILL.md` format in `.agents/skills/<name>/` or
+  `.claude/skills/<name>/` (where editors read it) reaches harness workers once it is linked to roles:
+  `node .harness/team.mjs link-skill <folder> --roles <ROLE,…> --keywords "<words>"` (or `--auto`) writes the pointer
+  `.harness/skills/<name>/SKILL.md`; `node .harness/team.mjs skills` lists them and `doctor` names the unlinked ones. A skill whose `roles` exclude the worker's role is never injected. Only skills in the explicit list may
   narrow a worker's tools; a skill added by keyword or `autoApply` brings its rules, never takes a tool away.
 - One step now: `node .harness/daemon.mjs --tick`. Scheduled: `node .harness/daemon.mjs --autonomous`
   (only one daemon per folder). When READY items run out, the PO_ARCHITECT proposes new ones

@@ -78,8 +78,6 @@ try {
   const coreAdded = core.added || [];
   const taughtCount = (() => { try { return listLessons(FILES.lessons).length; } catch { return 0; } })();
   const autoLessonsCount = (() => { try { return listLessons(FILES.autoLessons).length; } catch { return 0; } })();
-  // Installed Skill Foundry skills that are outdated or were edited: report only (never updates anything). Silent when all is fine.
-  const foundryLines = await (async () => { try { return (await import('./lib/foundry-check.mjs')).foundryCheck({ root: ROOT }).lines; } catch { return []; } })();
   // A newer harness release (installed projects only; reads a cache, never waits for the network).
   const updateLines = await (async () => { try { return (await (await import('./lib/update-check.mjs')).updateCheck({ root: ROOT })).lines; } catch { return []; } })();
 
@@ -202,7 +200,6 @@ try {
     if (notes.length) briefLines.push(`! Notice: ${notes.join(' | ')}`);
 
     for (const l of updateLines) briefLines.push(`! ${l}`);
-    for (const l of foundryLines) briefLines.push(`! ${l}`);
     briefLines.push('- Menu: node .harness/start.mjs (template: npm start) · Web UI: node .harness/ui.mjs · Health: node .harness/doctor.mjs · Rules: AGENTS.md');
     emitSession(briefLines.join('\n'));
     process.exit(0);
@@ -322,7 +319,6 @@ try {
       : '';
     lines.push(`- A previous editor run stopped and needs a human decision: ${s.id} ("${s.title}", ${s.status}${diag}). Report it to the user if they have not seen it.`);
   }
-  for (const l of foundryLines) lines.push(`- ${l}`);
   lines.push(agyMode
     ? '- To run work through the controller in Antigravity: start with `node .harness/visible.mjs brief --goal "<task>" --editor antigravity`, delegate via `visible.mjs assign`, verify via `visible.mjs verify`, and finish with `visible.mjs judge` / `visual attach` as required. Status: `node .harness/status.mjs`. Health: `node .harness/doctor.mjs`.'
     : '- To run work with visible named agents: use /harness:run <goal>. Autonomous: /harness:auto. Team: /harness:team. Status: /harness:status. Health check: /harness:doctor. Teach a rule: /harness:teach <rule>. Several sessions at once (Session A + up to 4 child sessions): /harness:sessions.');

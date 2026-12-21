@@ -116,7 +116,7 @@ export function parseContract(raw) {
     return out;
   });
   const inj = scanInjection(criteria.flatMap((c) => [c.criterion, c.how, c.plain]).join('\n'));
-  if (inj.length) throw err(`The done contract was refused: it contains text that tries to give instructions (${inj.slice(0, 2).join('; ')}).`);
+  if (inj.length) throw err(`The done contract was refused: it contains text that tries to give instructions (${inj.slice(0, 2).map((x) => x.reason || x).join('; ')}).`);
   const warnings = [];
   if (!criteria.some((c) => c.check === 'test' || c.check === 'command')) warnings.push('no criterion is checked by a test or a command: only people and the reviewer can tell whether it is done');
   return { criteria, warnings };

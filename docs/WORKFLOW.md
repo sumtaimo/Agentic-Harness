@@ -127,8 +127,6 @@ is still open (`BRIEFED`, `DELEGATED`, or `FAILED`):
   why it keeps failing and for one different approach, and puts the advice in the next workers' prompts (the "advisor
   strategy": a cheaper model works, a stronger one advises only at the hard moment). It spends quota, so a project turns
   it on.
-- **Skill list refresh never blocks a brief.** An old list of skills from the skill library that worked (up to a week) is used at
-  once while one background process refreshes it; a failed refresh keeps the old list.
 - **`brief --check-first`**: runs the check once before any agent changes a file. If it already fails, the brief says so before `assign`, and a failed `verify` reminds you, so the agents are not sent to fix a failure they did not cause. A failed first `verify` without it suggests the flag. Heredoc text a program reads (for example `node - <<'EOF'`) is treated as data; a heredoc fed into a shell is still checked.
 
 ## Updating a project and finding engines (v1.0.24)

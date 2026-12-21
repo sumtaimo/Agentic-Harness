@@ -2,8 +2,8 @@
 /**
  * install.mjs — copy this harness into another project, without overwriting that project's files.
  *
- *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--with-skills | --no-skills]
- *     default: once, also installs Skill Foundry's default skills (it decides the set); --with-skills all of them; --no-skills none; skipped with HARNESS_OFFLINE=1
+ *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes]
+ *     no skills are installed: bring your own (.agents/skills/ or .claude/skills/) and link them with  node .harness/team.mjs link-skill
  *   node install.mjs --reset [/path/to/your/project] [--autonomous off]   (clean a "Use this template" copy)
  *
  * - .harness/ is copied (your existing memory, inbox and logs are kept if already there).
@@ -74,7 +74,7 @@ Remove rule:                               node .harness/memory.mjs forget L3
 const OWNER_WORK_FILES = ['PLAN.md', 'ROADMAP.md', 'HANDOFF.md'];
 const OBJECTIVES_PLACEHOLDER = '- Project objectives: (describe your product goals here to customize for your own app)';
 // Skills that describe how to work ON this template (install.mjs, its tests, its engine profiles). They stay in this repo:
-// an installed project's .claude/skills/ belongs to Skill Foundry, and these would inject unrelated rules into other workers.
+// an installed project's .claude/skills/ holds that project's own skills, and these would inject unrelated rules into other workers.
 const TEMPLATE_ONLY = ['.harness/skills/template-leak-check', '.harness/skills/engine-profile-checks'];
 const sha256Norm = (text, trimEnd = false) => {
   const s = String(text || '').replace(/\r\n?/g, '\n');
@@ -810,8 +810,8 @@ if (!existing.includes('# agentic-harness runtime')) { fs.writeFileSync(gi, `${e
 // Projects installed before 1.0.25 have the block but not the personal me.md line: add only that line.
 else if (!/^\.harness\/memory\/me\.md\s*$/m.test(existing)) { fs.writeFileSync(gi, `${existing.replace(/\s*$/, '')}\n# Each person's own profile (name, language, answer style, hats); profile.md is the shared project profile\n.harness/memory/me.md\n`); report.push('added .harness/memory/me.md (personal profile) to .gitignore'); }
 // Projects installed before 1.0.31 have the block but not the update-check cache line: add only that line.
-// (1.0.32: also the Skill Foundry registry cache.)
-for (const [line, what] of [['.harness/update-check.json', 'update check cache'], ['.harness/skill-registry.json', 'Skill Foundry registry cache'], ['.harness/skill-fetch.lock', 'skill fetch lock']]) {
+// (1.0.32: also the skill list cache of the old Skill Foundry integration, removed in 1.0.59; the lines stay so old caches stay ignored.)
+for (const [line, what] of [['.harness/update-check.json', 'update check cache'], ['.harness/skill-registry.json', 'old skill list cache'], ['.harness/skill-fetch.lock', 'skill fetch lock']]) {
   const cur = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
   const esc = line.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   if (cur.includes('# agentic-harness runtime') && !new RegExp(`^${esc}\\s*$`, 'm').test(cur)) {
@@ -884,57 +884,10 @@ if (!ARGS.includes('--no-adapt-scopes')) {
   }
 }
 
-// Skill Foundry (github:sumtaimo/Skill-Foundry), owner decisions:
-//  - every NEW install gets Skill Foundry's DEFAULT skills (`add --default`: Skill Foundry decides the set). A Skill Foundry that
-//    does not know `--default` yet answers with its usage line and we install FALLBACK_SKILLS (one fitting script-free skill per
-//    role) instead. --with-skills installs all of them, --no-skills none; anyone who wants more uses Skill Foundry's own npx.
-//  - the default is installed ONCE: .harness/foundry-default.json remembers it, so a skill the user removed on purpose is never
-//    put back by a later install (and a project that already had Skill Foundry skills counts as done).
-//  - skills that are installed but not wired to the harness yet (Skill Foundry installed first) are wired with
-//    `update <those names> --quiet`, which keeps the user's own edits.
-//  It never fails the install (offline, no npx, network error). HARNESS_OFFLINE=1 skips the network (tests set it);
-//  HARNESS_FOUNDRY_CMD=<script.mjs> runs a local foundry CLI instead of npx (offline tests, forks).
-const FOUNDRY = 'npx github:sumtaimo/Skill-Foundry';
-const FALLBACK_SKILLS = ['spec-writer', 'copy-tight', 'test-planner', 'changelog-writer', 'ux-review'];
-{
-  const all = ARGS.includes('--with-skills');
-  const local = process.env.HARNESS_FOUNDRY_CMD;
-  const mark = path.join(target, '.harness', 'foundry-default.json');
-  const csk = path.join(target, '.claude', 'skills');
-  const stamped = () => (fs.existsSync(csk) ? fs.readdirSync(csk).filter((n) => fs.existsSync(path.join(csk, n, '.foundry.json'))) : []);
-  const remember = () => { try { fs.writeFileSync(mark, `${JSON.stringify({ note: 'The Skill Foundry default skills were set up once for this project; a skill you remove stays removed. To get the defaults again: npx github:sumtaimo/Skill-Foundry add --default', at: new Date().toISOString().slice(0, 10) }, null, 2)}\n`); } catch { /* read-only: asked again next time */ } };
-  const network = !ARGS.includes('--no-skills') && (local || process.env.HARNESS_OFFLINE !== '1');
-  const win = process.platform === 'win32';
-  const go = (what) => {
-    if (local) return spawnSync(process.execPath, [path.resolve(local), ...what], { cwd: target, encoding: 'utf8', timeout: 180000 });
-    const npxArgs = ['--yes', 'github:sumtaimo/Skill-Foundry', ...what];
-    return win
-      ? spawnSync(winCommandLine('npx.cmd', npxArgs), { cwd: target, encoding: 'utf8', timeout: 180000, shell: true })
-      : spawnSync('npx', npxArgs, { cwd: target, encoding: 'utf8', timeout: 180000 });
-  };
-  const why = (r) => (r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n').pop();
-  const hadSkills = stamped().length > 0;
-  if (!ARGS.includes('--no-skills') && !all && !fs.existsSync(mark) && hadSkills) remember(); // the project chose its own skills
-  else if (network && (all || !fs.existsSync(mark))) {
-    let r = go(all ? ['add', '--all', '--quiet'] : ['add', '--default', '--quiet']);
-    let how = all ? 'all Skill Foundry skills' : 'the default Skill Foundry skills';
-    if (!all && r.status !== 0 && /usage:/i.test(`${r.stderr}${r.stdout}`)) { r = go(['add', ...FALLBACK_SKILLS, '--quiet']); how = `skills ${FALLBACK_SKILLS.join(', ')}`; }
-    if (r.status === 0) { report.push(`added  ${how} (.claude/skills/ + .harness/skills/ pointers)`); remember(); }
-    else report.push(`! Skill Foundry skill not installed (${why(r)}); the harness itself is installed`);
-  }
-  // Skill Foundry installed before the harness: its skills have no harness pointers yet, so workers do not get them.
-  // A skill is wired when .harness/skills/<name>/SKILL.md exists AND is not the harness's own starter stub (Skill Foundry replaces
-  // a starter stub and keeps the original as SKILL.md.orig; a skill of the user's own with that name is never touched).
-  const STUB_SHA = new Set(['7fb11973a154c1caa78e5451d023eeb203a62208d6c0066a22d8195319546ebd', 'f14d673bad4efe2ef816f55dd6f894a06603d7805eeec73dde88aa902ff6ca21']);
-  const isStub = (f) => { try { const t = fs.readFileSync(f, 'utf8'); return t.includes('starter-stub: agentic-harness') || STUB_SHA.has(crypto.createHash('sha256').update(t.replace(/\r\n?/g, '\n').trim()).digest('hex')); } catch { return false; } };
-  const unwired = () => stamped().filter((n) => { const f = path.join(target, '.harness', 'skills', n, 'SKILL.md'); return !fs.existsSync(f) || isStub(f); });
-  const pending = unwired();
-  if (pending.length && network) {
-    const r = go(['update', ...pending, '--quiet']);
-    if (r.status === 0 && !unwired().length) report.push(`added  harness pointers for ${pending.join(', ')} (your own edits to the skills are kept)`);
-    else report.push(`! ${pending.length} Skill Foundry skill(s) are not wired to harness workers yet (${pending.join(', ')}; ${why(r)}). Run:  ${FOUNDRY} update`);
-  } else if (pending.length) report.push(`! ${pending.length} Skill Foundry skill(s) are not wired to harness workers yet (${pending.join(', ')}). Run:  ${FOUNDRY} update`);
-}
+// Skills: the harness installs and fetches none (Skill Foundry is no longer used, 1.0.59). People bring their own SKILL.md
+// skills (.claude/skills/, .agents/skills/) and give one to harness workers with  node .harness/team.mjs link-skill.
+// Skills an earlier install put in the project are never touched: they keep working through their pointers.
+if (ARGS.includes('--with-skills') || ARGS.includes('--no-skills')) report.push('note   --with-skills / --no-skills do nothing any more: the harness no longer installs Skill Foundry skills. Add your own skill to .agents/skills/ or .claude/skills/, then: node .harness/team.mjs link-skill <its folder> --roles <ROLE>');
 
 console.log(`Installed the agentic harness into ${target}\n`);
 report.forEach((l) => console.log(`  ${l}`));

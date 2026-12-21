@@ -1233,23 +1233,6 @@ async function runPlanner(task, errorTrace = null, previous = null, workRoot = R
     if (interfaceContract && !sub.interfaceContract) sub.interfaceContract = interfaceContract;
     if (task.acceptanceCriteria && !sub.acceptanceCriteria) sub.acceptanceCriteria = task.acceptanceCriteria;
   }
-  // Skill Foundry on demand: a skill that is not installed yet but fits a worker's role and task is fetched now (at most
-  // 2 per task, controller only), then the workers' skills are resolved again so they get it. Never blocks the task.
-  {
-    const { fetchSkillsOnDemand } = await import('./lib/skill-fetch.mjs');
-    const r = fetchSkillsOnDemand(subtasks, gov.skills, { root: ROOT });
-    const said = (w) => `${w.name}: the task mentions "${w.keyword || 'its subject'}"; role ${w.role}`;
-    if (r.fetched.length) {
-      gov.skills = loadSkills();
-      subtasks.forEach((sub) => resolveGovernance(sub, gov));
-      // "Automatic, then tell": the person sees it in the result, the session note and the live feed, not only in the log.
-      task.skillsFetched = r.wanted.filter((w) => r.fetched.includes(w.name)).map(said);
-      logTelemetry('SKILL_FETCHED', `Added ${r.fetched.length} skill(s) from Skill Foundry for this task: ${task.skillsFetched.join(' | ')}`, { skills: r.fetched, wanted: r.wanted });
-    } else if (r.wanted.length) {
-      task.skillsFetchFailed = `${r.wanted.map((w) => w.name).join(', ')} not added (${r.skipped}); the task ran without them`;
-      logTelemetry('SKILL_FETCH_FAILED', task.skillsFetchFailed, { wanted: r.wanted });
-    }
-  }
   if (subtasks.some((s) => s.resolvedRole)) planSummary += `  | roles: ${subtasks.map((s) => s.resolvedRole || '-').join(', ')}`;
 
   let verifyCmd = task.verifyCmd; let verifySource = 'given by task'; let verifyReal = !!task.verifyCmd;
@@ -1989,7 +1972,7 @@ function finishSession(task, plan, result, cycles, errors, outputs, rollback = n
         taskId: task.id || 'task', title, result, cycles, maxCycles: MAX_CYCLES, goal: task.goal,
         engine: plan?.engine || task.engine || '-', verifyCmd: plan?.verifyCmd || task.verifyCmd || '-', verifySource: plan?.verifySource,
         verifySuggestion: plan?.verifySuggestion, planner: plan?.planSummary, rollback, git: gitResult,
-        skillsFetched: task.skillsFetched, skillsFetchFailed: task.skillsFetchFailed, outOfScopeMoved: task.outOfScopeMoved,
+        outOfScopeMoved: task.outOfScopeMoved,
         ...(externalCwd ? { cwd: externalCwd } : {}),
         team: plan?.team, costUsd: Math.round(taskCost.usd * 10000) / 10000, costByAgent: { ...taskCost.agents },
         subtasks: plan?.subtasks || task.subtasks || [], errors, outputs, finishedAt: new Date().toISOString()
@@ -2104,13 +2087,15 @@ async function projectView() {
   await execFileAsync('git', ['worktree', 'add', '-q', '--detach', dir, tip], { cwd: ROOT });
   const sharedLinks = g.linkIntoWorktrees || ['node_modules'];
   linkShared(dir, sharedLinks, ROOT);
-  // A skill pointer says "read .claude/skills/<name>/SKILL.md" (that file holds the real rules). Skills installed from the
-  // skill library are usually NOT committed yet, so the view (a checkout of the branch) lacks them and the planner (BA,
-  // QA, PO) would follow only the short pointer. Copy what is missing; the view is read-only and thrown away after.
-  try {
-    const src = path.join(ROOT, '.claude', 'skills'); const dst = path.join(dir, '.claude', 'skills');
-    if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.cpSync(src, dst, { recursive: true, force: false, errorOnExist: false }); }
-  } catch { /* the pointer text still works */ }
+  // A skill pointer says "read .agents/skills/<name>/SKILL.md" or ".claude/skills/…" (that file holds the real rules). A skill
+  // just added is often NOT committed yet, so the view (a checkout of the branch) lacks it and the planner (BA, QA, PO)
+  // would follow only the short pointer. Copy what is missing; the view is read-only and thrown away after.
+  for (const sub of [['.claude', 'skills'], ['.agents', 'skills']]) {
+    try {
+      const src = path.join(ROOT, ...sub); const dst = path.join(dir, ...sub);
+      if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.cpSync(src, dst, { recursive: true, force: false, errorOnExist: false }); }
+    } catch { /* the pointer text still works */ }
+  }
   return { dir, tip, cleanup: async () => { unlinkShared(dir, sharedLinks); await removeWorktree(dir, ROOT); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -2232,9 +2217,7 @@ async function featureExpand(id, fromFile = null, { printOnly = false } = {}) {
     const view = await projectView();
     try {
       const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400, { skipScaffold: true });
-      const ps = plannerSkills('BA_ANALYST', f.goal, { id: `${f.id.toLowerCase()}-planner`, root: ROOT });
-      if (ps.fetched.length) logTelemetry('SKILL_FETCHED', `${f.id}: added ${ps.fetched.join(', ')} from Skill Foundry for BA_ANALYST`, { skills: ps.fetched });
-      else if (ps.note) logTelemetry('SKILL_FETCH_FAILED', `${f.id}: ${ps.note}`);
+      const ps = plannerSkills('BA_ANALYST', f.goal, { id: `${f.id.toLowerCase()}-planner` });
       if (ps.skills.length) logTelemetry('1_ROLE_SKILL_MATCH', `${f.id} BA_ANALYST: skills [${ps.skills.map((x) => x.name).join(', ')}]`, { role: 'BA_ANALYST', skills: ps.skills.map((x) => x.name) });
       const plannerTools = computeAllowedTools({ ...ba, allowedTools: (ba.allowedTools || []).filter((r) => !/^(Edit|Write)\b/.test(r)) }, ps.skills, [], { explicit: [] });
       const prompt = expandPrompt(f, ba, { skills: ps.block, shell: shellLine(plannerTools),
@@ -2302,9 +2285,7 @@ async function huntRun(id, fromFile = null, { printOnly = false } = {}) {
     try {
       const { files, total } = listProjectFiles(view.dir, (config.planner || {}).maxFilesListed || 400, { skipScaffold: true });
       const det = detectVerifyCmd(view.dir, config);
-      const ps = plannerSkills('QA_AUDITOR', h.scope, { id: `${h.id.toLowerCase()}-planner`, root: ROOT });
-      if (ps.fetched.length) logTelemetry('SKILL_FETCHED', `${h.id}: added ${ps.fetched.join(', ')} from Skill Foundry for QA_AUDITOR`, { skills: ps.fetched });
-      else if (ps.note) logTelemetry('SKILL_FETCH_FAILED', `${h.id}: ${ps.note}`);
+      const ps = plannerSkills('QA_AUDITOR', h.scope, { id: `${h.id.toLowerCase()}-planner` });
       if (ps.skills.length) logTelemetry('1_ROLE_SKILL_MATCH', `${h.id} QA_AUDITOR: skills [${ps.skills.map((x) => x.name).join(', ')}]`, { role: 'QA_AUDITOR', skills: ps.skills.map((x) => x.name) });
       const plannerTools = computeAllowedTools({ ...qa, allowedTools: (qa.allowedTools || []).filter((r) => !/^(Edit|Write)\b/.test(r)) }, ps.skills, [], { explicit: [] });
       const prompt = huntPrompt(h, qa, { skills: ps.block, shell: shellLine(plannerTools),

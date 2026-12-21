@@ -10,6 +10,32 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.59 — 2026-12-21
+
+- **Skill Foundry is removed; bring your own skills.** The owner no longer maintains Skill Foundry, so the harness
+  stops using it: a new install gets no Skill Foundry skills, no task fetches skills over `npx` any more, and session
+  start and `doctor` no longer check Skill Foundry for updates. `--with-skills` and `--no-skills` do nothing now (the
+  installer says so). The harness's own starter skills (`code-craft`, `test-champion`, `spec-writer` and the others in
+  `.harness/skills/`) are unchanged.
+- **New: link any skill to a role.** Put a skill in the open `SKILL.md` format in `.agents/skills/<name>/` or
+  `.claude/skills/<name>/` (where Claude Code, Codex, Cursor, Gemini CLI and Copilot read it; `npx skills add` installs
+  there too), then `node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"`
+  (or `--auto` for every task of those roles). It writes the short pointer `.harness/skills/<name>/SKILL.md`; the skill
+  stays where it is. It refuses a skill outside the project, unknown roles, a pointer it did not write, and text that
+  tries to give instructions; a harness starter skill with the same name is kept as `SKILL.md.orig`.
+  `node .harness/team.mjs skills` lists your skills and which ones harness workers get; `doctor` names the ones not linked.
+- **If your project already has Skill Foundry skills:** nothing is deleted or rewritten. The skills in `.claude/skills/`
+  and their pointers in `.harness/skills/` keep working as your own local skills; `doctor` says once that they came from
+  Skill Foundry and that nothing updates them any more. Old cache files (`.harness/skill-registry.json`,
+  `.harness/foundry-check.json`) stay git-ignored; you may delete them.
+- Who is affected: everyone on update; no config, permission or hook change. The `skillFetch` setting in `config.json`
+  is no longer read.
+
+**សង្ខេបជាភាសាខ្មែរ:** harness លែងប្រើ Skill Foundry ទៀតហើយ។ ការដំឡើងថ្មីមិនដំឡើង skill របស់វា ហើយ task មិនទាញ skill
+តាម npx ទៀតទេ។ អ្នកប្រើដាក់ skill ផ្ទាល់ខ្លួន (SKILL.md) ក្នុង `.agents/skills/` ឬ `.claude/skills/` រួចភ្ជាប់វាទៅ role ដោយ
+`node .harness/team.mjs link-skill`។ **Project ដែលមាន skill ពី Skill Foundry រួចហើយ:** គ្មានឯកសារណាត្រូវលុបទេ skill ទាំងនោះ
+នៅតែដំណើរការជា skill ផ្ទាល់ខ្លួន ប៉ុន្តែលែងមានអ្វី update វាទៀតហើយ។
+
 ## 1.0.58 — 2026-12-21
 
 - **Strict projects: every "test" criterion needs a test that names it.** Under `strictness: strict` (the owner's choice),

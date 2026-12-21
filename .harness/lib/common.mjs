@@ -1006,7 +1006,7 @@ const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|securi
 export function isHarnessScaffold(file) { return HARNESS_SCAFFOLD_RE.test(String(file || '').replace(/\\/g, '/')); }
 
 /**
- * isHarnessScaffold, plus the skill folders the installer copied from the skill library (.claude/skills/<name>/ with a
+ * isHarnessScaffold, plus the skill folders an earlier installer copied from Skill Foundry (.claude/skills/<name>/ with a
  * .foundry.json). Right after install they were most of a small project's files (76 of 88 in a fresh Node project), so
  * the brief's file list and git hotspots showed skill layers instead of the person's code.
  */
@@ -1983,8 +1983,6 @@ export function recordSession(record) {
     ...(record.team ? [`- Team: ${record.team.orchestrator} → ${record.team.assignments.map((a) => `${a.lead} (${a.workers.map((w) => w.id).join(', ')})`).join('; ')}`] : []),
     ...(record.costUsd ? [`- Cost: $${record.costUsd.toFixed(4)} (${Object.entries(record.costByAgent || {}).map(([k, v]) => `${k} $${v.toFixed(4)}`).join(', ')})`] : []),
     ...(record.rollback ? [`- Rollback: ${record.rollback}`] : []),
-    ...(record.skillsFetched?.length ? [`- Skills added from Skill Foundry: ${record.skillsFetched.join(' | ')}`] : []),
-    ...(record.skillsFetchFailed ? [`- Skills not added: ${record.skillsFetchFailed}`] : []),
     ...(record.outOfScopeMoved?.length ? [`- Moved aside (outside the assigned files): ${record.outOfScopeMoved.join(', ')}`] : []),
     `- Finished: ${record.finishedAt}`,
     '',

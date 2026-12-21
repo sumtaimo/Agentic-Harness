@@ -172,13 +172,13 @@ export function readCharter(file = GOV.charter) {
 // ───────────────────────────── roles ─────────────────────────────
 
 /**
- * Capability flag read by other tools (e.g. Skill Foundry's doctor) instead of a version number: a lead's explicit skills
+ * Capability flag read by other tools instead of a version number: a lead's explicit skills
  * are ADDED to autoApply skills (matchSkills), and several skills' tool lists compose by UNION (computeAllowedTools).
  */
 export const SKILL_COMPOSITION = 'additive-union';
 /**
  * Capability flag: keywords inject a skill even for a member with an explicit `skills` list (matchSkills), so a tool
- * such as Skill Foundry may write pointers with `autoApply: false` and rely on keywords. Read the flag, never a version.
+ * such as link-skill may write pointers with `autoApply: false` and rely on keywords. Read the flag, never a version.
  */
 export const SKILL_MATCH = 'keywords-with-explicit';
 /**

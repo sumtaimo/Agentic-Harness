@@ -193,9 +193,11 @@ One developer and a team of people get the same harness: the full AI agent team 
 Your AI asks for `me.md` the first time. An older `profile.md` that still holds personal lines keeps working; your AI
 offers to move them into `me.md` once (`node .harness/memory.mjs me from-profile`).
 
-**Skills, one by one:** a new project starts with a small set of skills (one per role). When a task
-needs another one, the harness adds it by itself before the agents start and tells you which and why. Each agent gets at
-most 2 skills, the best match first. The list of available skills is looked up at most every 6 hours (delete the file `skill-registry.json` inside the `.harness` folder to look again now). Turn fetching off with `"skillFetch": false`.
+**Your own skills:** the harness downloads no skills. Put a skill in the open `SKILL.md` format in `.agents/skills/<name>/`
+or `.claude/skills/<name>/` (your editor reads it from there; `npx skills add <owner/repo>` installs one there too), then
+give it to the agents of a role: `node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"`.
+A task that uses one of those words brings the skill in; each agent gets at most 2 skills, the best match first.
+`node .harness/team.mjs skills` lists your skills and which ones the agents get.
 
 **New versions:** session start, `doctor` and the menu tell you when a newer harness is released (they read the
 version of the `release` branch about twice a day; nothing about you is sent). Update with

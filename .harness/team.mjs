@@ -16,7 +16,12 @@
  *        team.json, charter.md, and roles/*.json without removing existing custom rules. Default is a read-only preview;
  *        pass --apply to write changes and re-sync .claude/agents/*.md.
  *
- * show / validate / sync-agents --check / adapt-scopes (without --apply) are read-only. The team lives in .harness/team.json (plain JSON).
+ *   node .harness/team.mjs skills
+ *        the SKILL.md skills in .claude/skills/ and .agents/skills/ (where editors read them) and whether harness workers get them.
+ *   node .harness/team.mjs link-skill <skill folder or SKILL.md> --roles QA_AUDITOR[,BA_ANALYST] [--keywords "a,b" | --auto]
+ *        give a skill of your own to harness workers of those roles: writes the pointer .harness/skills/<name>/SKILL.md.
+ *
+ * show / validate / skills / sync-agents --check / adapt-scopes (without --apply) are read-only. The team lives in .harness/team.json (plain JSON).
  * After editing team.json or a role, run sync-agents again.
  */
 
@@ -163,7 +168,32 @@ if (cmd === 'validate') {
   console.log('Adapt scopes to project layout:         node .harness/team.mjs adapt-scopes [--apply]');
   console.log(errors.length ? `\n✖ ${errors.length} error(s) — run "node .harness/team.mjs validate"` : '\n✔ team is valid');
   if (warnings.length) warnings.forEach((w) => console.log(`! ${w}`));
+} else if (cmd === 'skills') {
+  // Bring your own skills: what is in .claude/skills/ and .agents/skills/, and whether harness workers get it.
+  const { findLocalSkills } = await import('./lib/skill-link.mjs');
+  const found = findLocalSkills(ROOT);
+  if (!found.length) console.log('No SKILL.md skills in .claude/skills/ or .agents/skills/ yet.\nAdd one (yours, or for example  npx skills add <owner/repo> ), then link it to the roles that should get it:\n  node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"');
+  else {
+    console.log('Skills in this project (your editor reads them; harness workers get only the linked ones):\n');
+    for (const f of found) console.log(`  ${f.linked ? '✔ linked ' : '· not linked'}  ${f.name}  (${f.dir})${f.description ? ` — ${f.description.slice(0, 90)}${f.description.length > 90 ? '…' : ''}` : ''}`);
+    const todo = found.filter((f) => !f.linked);
+    if (todo.length) console.log(`\nLink one:  node .harness/team.mjs link-skill ${todo[0].dir} --roles <ROLE[,ROLE]> --keywords "<words a task uses>"\nRoles: ${Object.keys(roles).join(', ')}`);
+  }
+} else if (cmd === 'link-skill') {
+  const { linkSkill } = await import('./lib/skill-link.mjs');
+  const argv = process.argv.slice(3);
+  const opt = (n) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : ''; };
+  const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const src = argv.find((a, i) => !a.startsWith('--') && !['--roles', '--keywords'].includes(argv[i - 1]));
+  try {
+    const r = linkSkill(ROOT, src, { roles: list(opt('--roles')), keywords: list(opt('--keywords')), autoApply: argv.includes('--auto'), knownRoles: Object.keys(roles) });
+    console.log(`Linked ${r.name} (${r.source}) → ${r.file}\n  roles: ${r.roles.join(', ')}\n  ${r.autoApply ? 'every task of those roles gets it' : `a task that says ${r.keywords.map((k) => `"${k}"`).join(', ')} gets it`}${r.replacedStub ? `\n  the harness's starter skill with this name was kept as ${r.file}.orig` : ''}\nCommit .harness/skills/${r.name}/ with the skill so your team gets it too.`);
+  } catch (e) {
+    if (e.code !== 'SKILL_LINK') throw e;
+    console.error(e.message);
+    process.exit(1);
+  }
 } else {
-  console.error('Usage: team.mjs show | validate | sync-agents [--check] | auto-assign [--dry-run] | adapt-scopes [--apply]');
+  console.error('Usage: team.mjs show | validate | sync-agents [--check] | auto-assign [--dry-run] | adapt-scopes [--apply] | skills | link-skill <skill folder> --roles <ROLE,…> [--keywords "a,b" | --auto]');
   process.exit(1);
 }

@@ -12,8 +12,8 @@ reference is **`.harness/GUIDE.md`**: open only the section a task needs (§ num
   `charter.md`, `team.json`, `roles/`, `skills/`, `backlog.json`, `memory/`) change only with the user's OK. A harness bug
   is reported, not patched (`docs/MAINTAINING.md` in the template, "Reporting a gap").
 - **The template repository** (it has `install.mjs`): follow `docs/MAINTAINING.md` (`npm test` and `npm run audit` pass;
-  the owner decides each push; only the owner releases `lab` to `release`). Changes to what the skill library reads or
-  provides are risk-checked with its maintainers first.
+  the owner decides each push; only the owner releases `lab` to `release`). The harness ships no skill library: people
+  link their own skills with `node .harness/team.mjs link-skill`.
 
 ## Are you a harness worker?
 If your prompt starts with `[HARNESS WORKER ID: …]`, `[HARNESS PLANNER]` or `[HARNESS PO_ARCHITECT]`, the harness started

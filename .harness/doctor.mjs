@@ -196,40 +196,26 @@ for (const s of Object.values(skills)) {
   const badRoles = s.roles.filter((r) => !roles[r]);
   badRoles.length ? warn(`skill ${s.name}: unknown role(s) ${badRoles.join(', ')}`) : ok(`skill ${s.name} → roles ${s.roles.join(', ') || 'any'}${s.roles.filter((r) => roles[r]).map((r) => { const t = skillToolsFor(s, r); return t.length ? `; ${r}: ${t.join(', ')}` : ''; }).join('')}`);
 }
-// Skill Foundry (github:sumtaimo/Skill-Foundry) installs skills into .claude/skills/<name>/ with a .foundry.json stamp
-// and a pointer in .harness/skills/<name>/SKILL.md. Check that the two halves agree and that the roles can run them.
+// Skills of the project's own in .claude/skills/ and .agents/skills/ (where editors read them): harness workers get one only
+// through a pointer in .harness/skills/<name>/SKILL.md (node .harness/team.mjs link-skill). Skill Foundry is no longer used
+// (1.0.59); skills it put here earlier keep working through their pointers, like any linked skill.
 {
-  const csk = path.join(ROOT, '.claude', 'skills');
-  const stamps = fs.existsSync(csk) ? fs.readdirSync(csk, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(csk, d.name, '.foundry.json'))).map((d) => d.name) : [];
-  if (stamps.length) {
-    const FCLI = 'npx github:sumtaimo/Skill-Foundry';
-    let issues = 0;
-    for (const n of stamps) {
-      let st = {}; try { st = JSON.parse(fs.readFileSync(path.join(csk, n, '.foundry.json'), 'utf8')); } catch { warn(`Skill Foundry: .claude/skills/${n}/.foundry.json is not valid JSON. Fix: ${FCLI} update ${n}`); issues++; continue; }
-      if (st.scope === 'factory') continue;
-      const p = skills[n];
-      if (!p) { warn(`Skill Foundry: ${n} is installed but has no pointer .harness/skills/${n}/SKILL.md, so harness workers never get it. Fix: ${FCLI} update ${n}`); issues++; continue; }
-      if (!p.installedBy.startsWith('skill-foundry')) { warn(`Skill Foundry: .harness/skills/${n}/SKILL.md is the project's own skill, not the foundry pointer, so the foundry skill is not wired. Fix: ${FCLI} update ${n} --sync-harness (keeps yours as SKILL.md.orig) or keep yours`); issues++; continue; }
-      const pv = p.installedBy.split(/\s+/)[1];
-      if (st.version && pv && pv !== st.version) { warn(`Skill Foundry: ${n} pointer is for ${pv} but ${st.version} is installed. Fix: ${FCLI} update ${n}`); issues++; }
-      // With SKILL_MATCH keywords inject for every member, so autoApply off is normal; only a pointer with no keywords is stuck.
-      if (!p.autoApply && (!SKILL_MATCH || !p.keywords.length)) { warn(`Skill Foundry: ${n} pointer has autoApply off${SKILL_MATCH ? ' and no keywords' : ''}, so it reaches only members that list it in team.json "skills". Fix: ${FCLI} update ${n}`); issues++; }
-      const engine = fs.existsSync(path.join(csk, n, 'engine'));
-      for (const r of p.roles) {
-        const role = roles[r]; if (!role) continue;
-        const ng = skillRulesNotGranted(role, [p]);
-        if (ng.length) { warn(`Skill Foundry: ${n} asks role ${r} for ${ng.map((x) => x.split(': ')[1]).join(', ')}, which the role does not allow (ignored).`); issues++; }
-        if (engine && !(role.allowedTools || []).some((t) => t === 'Bash(node:*)' || t === 'Bash(*)' || t === 'Bash')) {
-          // The skill declares in its pointer (data, never by name) whether it works without its scripts: `engine: optional` is a note, anything else a warning.
-          if (p.engine === 'optional') note(`Skill Foundry: ${n} works for role ${r} without its engine/ scripts (its documented fallback, less detailed); give the engine step to DEV_ENGINEER for the full result.`);
-          else { warn(`Skill Foundry: ${n} ${p.engine === 'required' ? 'needs' : 'runs'} engine/*.mjs scripts, but role ${r} may not run node. Let DEV_ENGINEER run that step, or (project owner's choice) add "Bash(node:*)" to .harness/roles/${role.file}`); issues++; }
-        }
-      }
+  const { findLocalSkills } = await import('./lib/skill-link.mjs');
+  const local = findLocalSkills(ROOT);
+  const engineRole = (r) => (r.allowedTools || []).some((t) => t === 'Bash(node:*)' || t === 'Bash(*)' || t === 'Bash');
+  for (const f of local.filter((x) => x.linked && x.engine)) {
+    const p = skills[f.name]; if (!p) continue;
+    for (const r of p.roles) {
+      const role = roles[r]; if (!role || engineRole(role)) continue;
+      // The pointer says (data, never by name) whether the skill works without its scripts: `engine: optional` is a note, anything else a warning.
+      if (p.engine === 'optional') note(`skill ${f.name} works for role ${r} without its engine/ scripts (its documented fallback, less detailed); give the engine step to DEV_ENGINEER for the full result.`);
+      else warn(`skill ${f.name} ${p.engine === 'required' ? 'needs' : 'runs'} engine/*.mjs scripts, but role ${r} may not run node. Let DEV_ENGINEER run that step, or (project owner's choice) add "Bash(node:*)" to .harness/roles/${role.file}`);
     }
-    // the doctor is run on purpose, so it may wait for the answer (sync); a session start never does
-    try { const { foundryCheck } = await import('./lib/foundry-check.mjs'); for (const l of foundryCheck({ root: ROOT, sync: true }).lines) note(l); } catch { /* the check is a courtesy: never fail the doctor */ }
-    issues ? note(`Skill Foundry: ${stamps.length} skill(s), ${issues} finding(s) above. Deeper check: ${FCLI} doctor`) : ok(`Skill Foundry: ${stamps.length} skill(s) wired to the harness (${stamps.join(', ')})`);
   }
+  const unlinked = local.filter((x) => !x.linked);
+  if (unlinked.length) note(`${unlinked.length} skill(s) your editor reads are not given to harness workers: ${unlinked.slice(0, 5).map((x) => `${x.name} (${x.dir})`).join(', ')}${unlinked.length > 5 ? ', …' : ''}. To give one to a role: node .harness/team.mjs link-skill ${unlinked[0].dir} --roles <ROLE> --keywords "<words>"  (list: node .harness/team.mjs skills)`);
+  const old = local.filter((x) => x.foundry);
+  if (old.length) note(`${old.length} skill(s) came from Skill Foundry (${old.map((x) => x.name).join(', ')}). The harness no longer installs, fetches or checks Skill Foundry skills (1.0.59); these stay as your own local skills and keep working. Nothing updates them any more.`);
 }
 try {
   validateBacklog(JSON.parse(fs.readFileSync(path.join(ROOT, '.harness', 'backlog.json'), 'utf8').replace(/^\uFEFF/, '')));

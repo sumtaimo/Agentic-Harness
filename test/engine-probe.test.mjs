@@ -258,7 +258,7 @@ test('working-method skills stay in this template and are not installed into oth
     assert.ok(!fs.existsSync(path.join(dest, f)), `${f} must not be installed into other projects`);
   }
   assert.ok(fs.existsSync(path.join(here, '..', '.claude', 'skills', 'harness-phased-workflow', 'SKILL.md')), 'template skills are missing');
-  assert.ok(!fs.existsSync(path.join(dest, '.claude', 'skills')), '.claude/skills belongs to Skill Foundry in an installed project');
+  assert.ok(!fs.existsSync(path.join(dest, '.claude', 'skills')), '.claude/skills holds the installed project\'s own skills, never the template\'s');
   assert.ok(fs.existsSync(path.join(dest, '.harness', 'skills', 'code-craft', 'SKILL.md')), 'the shipped starter skills are still installed');
 });
 
