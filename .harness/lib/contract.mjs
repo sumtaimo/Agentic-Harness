@@ -133,7 +133,29 @@ export function formatContract(contract, { plain = false, heading = 'Done contra
 /** The contract in a lead's prompt: what the reviewer will check this work against. */
 export function contractForLead(contract) {
   if (!contract?.criteria?.length) return '';
-  return `\nDone contract (the reviewer will judge the run against exactly these; build so each one holds):\n${contract.criteria.map((c) => `- ${c.id} ${c.criterion} [checked by: ${c.check}: ${c.how}]`).join('\n')}`;
+  const tested = contract.criteria.some((c) => c.check === 'test');
+  return `\nDone contract (the reviewer will judge the run against exactly these; build so each one holds):\n${contract.criteria.map((c) => `- ${c.id} ${c.criterion} [checked by: ${c.check}: ${c.how}]`).join('\n')}${tested ? `\nIf you write the test for a criterion checked by "test", put its id at the start of the test's name (for example "${contract.criteria.find((c) => c.check === 'test').id} …"), so the controller can show which criterion each test proves.` : ''}`;
+}
+
+/**
+ * Traceability from the done contract to the tests (ISTQB CTFL 4.0.1, 1.4.4: link test basis to test cases, so coverage
+ * can be seen). For every criterion checked by "test", which test files changed in this run name its id (C1, C2…) as a
+ * whole word. Only this run's changed test files are read: the ids restart at C1 in every run, so an older test that says
+ * C1 proves nothing here. Informational: a criterion proven by a test that already existed shows as not named, and the
+ * reviewer confirms it from the contract's "how".
+ * Returns { items: [{ id, files }], missing: [ids], lines } (lines empty when no criterion is checked by a test).
+ */
+export function traceContract(contract, testFiles = []) {
+  const tested = (contract?.criteria || []).filter((c) => c.check === 'test');
+  if (!tested.length) return { items: [], missing: [], lines: [] };
+  const items = tested.map((c) => {
+    const re = new RegExp(`(^|[^A-Za-z0-9_])${c.id}([^A-Za-z0-9_]|$)`);
+    return { id: c.id, files: testFiles.filter((t) => re.test(t.text || '')).map((t) => t.file) };
+  });
+  const missing = items.filter((i) => !i.files.length).map((i) => i.id);
+  const lines = ['Traceability (done contract → tests changed in this run):',
+    ...items.map((i) => (i.files.length ? `  ✓ ${i.id} → ${i.files.slice(0, 3).join(', ')}${i.files.length > 3 ? ', …' : ''}` : `  ? ${i.id} is checked by "test", but no test changed in this run names it: the reviewer confirms which test proves it (or it is missing)`))];
+  return { items, missing, lines };
 }
 
 /** The judge prompt line the reviewer must answer when a contract exists. */

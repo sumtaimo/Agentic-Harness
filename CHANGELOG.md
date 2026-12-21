@@ -10,6 +10,28 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.57 — 2026-12-21
+
+- **Done contract → tests, traced.** Each lead's prompt now asks that a test written for a criterion checked by
+  `"test"` start its name with the criterion's id (`C1 …`). After a passing `verify`, the report and the reviewer's
+  judge prompt list **Traceability**: which criteria a test changed in this run names, and which it does not (the
+  reviewer then confirms which test proves them, or that one is missing). Only this run's changed test files are read,
+  because the ids restart at C1 in every run. Informational: it never blocks a run. (Traceability from requirement to
+  test, ISTQB Foundation 4.0.1 §1.4.4.)
+- **A cleaner file list right after install.** The skill folders the installer copies from the skill library
+  (`.claude/skills/<name>/` with a `.foundry.json`), `.github/copilot-instructions.md` and `.vscode/tasks.json` no
+  longer fill the brief's file list, planner prompts or git hotspots. In a fresh Node project they were 76 of 88 files,
+  so the orchestrator saw skill layers instead of the person's code. Skills the project wrote itself are still listed;
+  snapshots and scope checks still see every file.
+- **`doctor` and a fresh `git init`.** With autonomous mode on, a repository with no commit was still called "not a
+  git repository" in the git-branch check; it now says "no commit yet" and gives only the missing step.
+- Who is affected: everyone on update; no config, permission, hook or rule-file change; nothing to do after updating.
+
+**សង្ខេបជាភាសាខ្មែរ:** Done contract ឥឡូវភ្ជាប់ទៅ test: test ដែលសរសេរសម្រាប់ criterion ប្រភេទ "test" ចាប់ផ្តើមឈ្មោះដោយ id
+(`C1 …`) ហើយ `verify` បង្ហាញថា criterion ណាមាន test ហើយ ណាមិនទាន់មាន (មិន block ទេ)។ បញ្ជីឯកសារក្នុង brief មិនបង្ហាញ
+skill ដែល installer ចម្លងមកទៀតទេ ដូច្នេះ orchestrator ឃើញ code របស់គម្រោងពិត។ `doctor` និយាយត្រឹមត្រូវថា "no commit yet"
+សម្រាប់ repo ដែលទើប `git init`។
+
 ## 1.0.56 — 2026-12-20
 
 - **Review lenses for big changes.** When a passing change touches 6 or more code files (docs and tests are not

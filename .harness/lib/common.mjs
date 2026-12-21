@@ -1002,11 +1002,29 @@ const SKIP_DIRS = new Set(['.git', '.harness', 'node_modules', 'dist', 'build', 
 // Files the installer wrote into a project: the named agents, the harness slash commands and the hook / rule pointers.
 // They are the harness, not the person's app, and right after install they fill a small project's file list and its git
 // hotspots. Prompts and repo summaries leave them out (skipScaffold); snapshots and scope checks still see every file.
-const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|security|orchestrator)\.md|\.claude\/commands\/harness(?:\.md|\/[^/]+\.md)|\.claude\/settings\.json|\.agents\/hooks\.json|\.cursor\/rules\/harness\.mdc|\.windsurfrules)$/;
+const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|security|orchestrator)\.md|\.claude\/commands\/harness(?:\.md|\/[^/]+\.md)|\.claude\/settings\.json|\.agents\/hooks\.json|\.cursor\/rules\/harness\.mdc|\.windsurfrules|\.github\/copilot-instructions\.md|\.vscode\/tasks\.json)$/;
 export function isHarnessScaffold(file) { return HARNESS_SCAFFOLD_RE.test(String(file || '').replace(/\\/g, '/')); }
 
+/**
+ * isHarnessScaffold, plus the skill folders the installer copied from the skill library (.claude/skills/<name>/ with a
+ * .foundry.json). Right after install they were most of a small project's files (76 of 88 in a fresh Node project), so
+ * the brief's file list and git hotspots showed skill layers instead of the person's code.
+ */
+export function harnessScaffoldTest(root) {
+  const cache = new Map();
+  return (file) => {
+    const f = String(file || '').replace(/\\/g, '/');
+    if (HARNESS_SCAFFOLD_RE.test(f)) return true;
+    const m = f.match(/^\.claude\/skills\/([^/]+)\//);
+    if (!m || !root) return false;
+    if (!cache.has(m[1])) cache.set(m[1], fs.existsSync(path.join(root, '.claude', 'skills', m[1], '.foundry.json')));
+    return cache.get(m[1]);
+  };
+}
+
 export function listProjectFiles(root, max = 400, { skipScaffold = false } = {}) {
-  const keep = (list) => { const l = skipScaffold ? list.filter((f) => !isHarnessScaffold(f)) : list; return { files: l.slice(0, max), total: l.length }; };
+  const scaffold = skipScaffold ? harnessScaffoldTest(root) : null;
+  const keep = (list) => { const l = scaffold ? list.filter((f) => !scaffold(f)) : list; return { files: l.slice(0, max), total: l.length }; };
   try {
     // -z: raw paths. Without it git prints non-ASCII names (Khmer, Korean, accents) as "\341\236…", which matches no
     // file, so every snapshot, scope check and file list silently left those files out.
@@ -1123,6 +1141,7 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
   const entrypoints = files.filter((f) => ENTRY_RE.test(f.replace(/\\/g, '/'))).slice(0, 8);
 
   let hotspots = [];
+  const scaffold = harnessScaffoldTest(root);
   try {
     const raw = execFileSync('git', ['-c', 'core.quotePath=false', 'log', '-n', '15', '--name-only', '--pretty=format:'], {
       cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000
@@ -1130,7 +1149,7 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
     const freq = new Map();
     for (const line of raw.split(/\r?\n/)) {
       const p = line.trim().replace(/\\/g, '/');
-      if (!p || p.startsWith('.harness/') || p.startsWith('.git/') || isHarnessScaffold(p)) continue;
+      if (!p || p.startsWith('.harness/') || p.startsWith('.git/') || scaffold(p)) continue;
       if (fs.existsSync(path.join(root, p))) freq.set(p, (freq.get(p) || 0) + 1);
     }
     hotspots = [...freq.entries()]

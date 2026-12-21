@@ -8440,7 +8440,7 @@ await test('fresh install: harness scaffolding (named agents, harness commands, 
   assert(b.status === 0 && /src\/a\.js/.test(b.stdout) && !/\.claude\/agents\/lead-dev\.md/.test(b.stdout), b.stdout.slice(-600));
   const g = sandbox(); execFileSync('git', ['init', '-q'], { cwd: g });
   const doc = node(g, ['.harness/doctor.mjs']);
-  assert(/git repository has no commit yet/.test(doc.stdout) && !/not a git repository yet/.test(doc.stdout), doc.stdout.slice(0, 600));
+  assert(/git repository has no commit yet/.test(doc.stdout) && !/not a git repository yet/.test(doc.stdout) && !/not a git repository with a commit/.test(doc.stdout), doc.stdout.slice(0, 600));
 });
 
 await test('R9 review lenses: a big code change gets the reviewer in parallel lenses (tests, performance); recommended under standard, required under strict, off under light; ready-made judge prompts', async () => {
@@ -8652,6 +8652,45 @@ await test('R8 stronger-model advisor: off by default; with config.advisor.onRep
   const last = promptOf(on, 'w');
   assert(last.includes('[ADVICE FROM A STRONGER MODEL') && last.includes('MOCK ADVICE: the import path is wrong'), last.slice(-1500));
   assert(log(on).some((e) => e.phase === 'ADVISOR') && log(on).some((e) => e.phase === 'ADVISOR_ADVICE'), 'logged');
+});
+
+await test('1.0.57 installed skill folders (.foundry.json) stay out of the brief file list and hotspots; a skill the project wrote itself stays in', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-skills-'));
+  const wr = (rel, body) => { const f = path.join(d, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  const G = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  wr('package.json', '{"name":"x"}'); wr('src/a.js', '1');
+  for (let i = 1; i <= 9; i++) wr(`.claude/skills/copy-tight/layers/0${i}.md`, 'layer');
+  wr('.claude/skills/copy-tight/.foundry.json', '{}'); wr('.github/copilot-instructions.md', 'p'); wr('.vscode/tasks.json', '{}');
+  wr('.claude/skills/our-own/SKILL.md', 'mine');
+  G('init', '-q'); G('add', '-A'); G('commit', '-q', '-m', 'install');
+  const listed = common.listProjectFiles(d, 400, { skipScaffold: true }).files;
+  assert(listed.join() === '.claude/skills/our-own/SKILL.md,package.json,src/a.js', 'prompt list: ' + listed.join());
+  assert(common.listProjectFiles(d).files.includes('.claude/skills/copy-tight/.foundry.json'), 'snapshots still see every file');
+  const map = common.buildRepoMap(d);
+  assert(!/copy-tight|copilot|tasks\.json/.test(map) && /our-own/.test(map), 'repo summary and hotspots:\n' + map);
+});
+
+await test('1.0.57 done contract traceability: leads are told to name tests by criterion id; verify shows which "test" criteria a test changed in this run names, and the judge prompt carries it', async () => {
+  const C = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'contract.mjs')).href);
+  const contract = C.parseContract({ criteria: [
+    { criterion: 'sum adds', check: 'test', how: 'test/a.test.js adds' },
+    { criterion: 'sum refuses text', check: 'test', how: 'test/a.test.js refuses' },
+    { criterion: 'check passes', check: 'command', how: 'npm test exits 0' }] });
+  const t = C.traceContract(contract, [{ file: 'test/a.test.js', text: "test('C1 sum adds', …)\n// AC12, xC2 and C21 only" }, { file: 'test/b.test.js', text: 'describe("C1: again")' }]);
+  assert(t.items.length === 2 && t.items[0].files.join() === 'test/a.test.js,test/b.test.js', 'C1 traced in both: ' + JSON.stringify(t.items));
+  assert(t.missing.join() === 'C2' && /\? C2 is checked by "test"/.test(t.lines.join('\n')), 'xC2 / AC12 never count as C2: ' + JSON.stringify(t));
+  assert(C.traceContract(C.parseContract({ criteria: [{ criterion: 'x', check: 'command', how: 'npm test' }] }), []).lines.length === 0, 'no "test" criterion: nothing shown');
+  assert(/put its id at the start of the test's name \(for example "C1 …"\)/.test(C.contractForLead(contract)), 'lead prompt asks for the id');
+  const d = sandbox();
+  const id = runIdOf(vis(d, 'brief', '--goal', 'add sum with tests', '--files', 'src/a.js,test/a.test.js', '--check', PASS));
+  assert(vis(d, 'contract', id, JSON.stringify({ criteria: contract.criteria })).status === 0, 'contract saved');
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'sum', files: ['src/a.js'] }, { lead: 'lead-qa', goal: 'tests', files: ['test/a.test.js'] }])).status === 0, 'assigned');
+  agentsWrite(d, [['src/a.js', 'export const sum = (a, b) => a + b;'], ['test/a.test.js', "test('C1 sum adds', () => {});"]]);
+  const v = vis(d, 'verify', id);
+  assert(v.status === 0 && /Traceability \(done contract → tests changed in this run\):\n  ✓ C1 → test\/a\.test\.js\n  \? C2/.test(v.stdout), v.stdout);
+  assert(runJson(d, id).lastVerify.contractTrace.length === 3, 'kept on the run');
+  const jp = vis(d, 'judge', id, '--prompt');
+  assert(/✓ C1 → test\/a\.test\.js/.test(jp.stdout), 'judge prompt carries the trace:\n' + jp.stdout.slice(-1200));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -48,7 +48,7 @@ helpIfAsked(import.meta.url);
 import { fetchSkillsOnDemand } from './lib/skill-fetch.mjs';
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
-import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, CONTRACT_VERDICT_FORMAT } from './lib/contract.mjs';
+import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, traceContract, CONTRACT_VERDICT_FORMAT } from './lib/contract.mjs';
 import { loadPlan, currentStep } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
 import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, REVIEW_LENSES, pickLenses, lensKey, lensesPending, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
@@ -241,6 +241,7 @@ function reportText(run, v) {
   if (v.status === 'PASSED' && run.reviewRequired && run.lenses?.length) L.push('', `BIG CHANGE — REVIEW LENSES (${run.lensesRequired ? 'REQUIRED, strictness strict' : 'recommended'}): start the read-only reviewer ${run.lenses.length + 1} times IN ONE MESSAGE (in parallel): once as above, and once per lens below, each with its own prompt. A narrow second read finds what one general review skims past on a large diff.`,
     ...run.lenses.map((l) => `  - ${l}: prompt from  node .harness/visible.mjs judge ${run.id} --prompt --lens ${l}   then  node .harness/visible.mjs judge ${run.id} --lens ${l} --file <report>`),
     '  Merge the findings yourself: drop duplicates and any that contradict the human\'s instructions, then send the rest to the responsible lead.');
+  if (v.status === 'PASSED' && run.lastVerify?.contractTrace?.length && !run.plain) L.push('', ...run.lastVerify.contractTrace);
   if (v.status === 'PASSED' && run.doneContract?.criteria?.length) L.push('', ...formatContract(run.doneContract, { plain: run.plain, heading: run.plain ? 'What you should be able to see now (agreed before the work started; the reviewer checks each one):' : 'Done contract — the reviewer judges the run against each criterion (a passing check does not prove them by itself):' }));
   else if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
   L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
@@ -713,6 +714,10 @@ function verify() {
     }
   }
   const passed = !violations.length && check.ok && !safety.blocked;
+  // Done contract → tests: which "test" criteria a test changed in this run names (C1, C2…), shown to the human and the judge
+  const contractTrace = passed && run.doneContract?.criteria?.length ? traceContract(run.doneContract, cleanChanged.filter((f) => f in cur && isTestFilePath(f)).map((f) => {
+    try { const p = path.join(ROOT, f); return { file: f, text: fs.statSync(p).size <= 512 * 1024 ? fs.readFileSync(p, 'utf8') : '' }; } catch { return { file: f, text: '' }; }
+  })) : { items: [], missing: [], lines: [] };
   // Instructions an agent planted in a file (non-blocking: shown to the judge and the human)
   const planted = scanAddedInjection(cleanChanged.filter((f) => f in cur).map((f) => {
     const read = (p) => { try { const st = fs.statSync(p); return st.size <= 512 * 1024 ? fs.readFileSync(p, 'utf8') : ''; } catch { return ''; } };
@@ -767,6 +772,7 @@ function verify() {
     patchSafety: { blocking: safety.blocking, warnings: safety.warnings },
     plantedInstructions: planted,
     changed: cleanChanged.slice(0, 200),
+    ...(contractTrace.lines.length ? { contractTrace: contractTrace.lines } : {}),
     ...(diagnosis ? { diagnosis } : {}),
     ...(rawTrace ? { trace: clipErrorTrace(rawTrace, 4000) } : {})
   };
@@ -950,7 +956,7 @@ function judgePrompt(run, { agent = 'reviewer', lens = '' } = {}) {
     `Changed files (read each one and its git diff):\n${files.map((f) => `- ${f}`).join('\n') || '- (see git diff)'}`,
     `The controller's check passed: ${run.check?.cmd || '(none)'}. A passing check is not proof that the change is good.`,
     focus,
-    run.doneContract?.criteria?.length && agent === 'reviewer' && !lens ? `${formatContract(run.doneContract, { heading: 'Done contract (answer every criterion):' }).join('\n')}\n${CONTRACT_VERDICT_FORMAT}` : '',
+    run.doneContract?.criteria?.length && agent === 'reviewer' && !lens ? `${formatContract(run.doneContract, { heading: 'Done contract (answer every criterion):' }).join('\n')}${run.lastVerify?.contractTrace?.length ? `\n${run.lastVerify.contractTrace.join('\n')}` : ''}\n${CONTRACT_VERDICT_FORMAT}` : '',
     JUDGE_FORMAT].filter(Boolean).join('\n\n');
 }
 

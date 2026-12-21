@@ -290,8 +290,11 @@ console.log('\nGit integration branch (where autonomous work lands)');
     ok(`'${g.integrationBranch}' for ${mode === 'always' ? 'every task' : 'autonomous tasks (manual ones too with dispatch --branch)'}; protected: ${(g.protectedBranches || []).join(', ')}`);
     if ((g.protectedBranches || []).includes(g.integrationBranch)) { bad(`integrationBranch '${g.integrationBranch}' is in protectedBranches — tasks will be refused.`); problems++; }
     if (!repo) {
-      if (charter.autonomous) { bad('Autonomous is ON but this folder is not a git repository with a commit: autonomous tasks will be refused. Run: git init && git add -A && git commit -m start'); problems++; }
-      else warn('Not a git repository yet — needed before autonomous work. Run: git init && git add -A && git commit -m start');
+      // a fresh `git init` is a repository with no commit: say that, and give only the step still missing
+      const inRepo = sh(['rev-parse', '--is-inside-work-tree']) === 'true';
+      const fix = inRepo ? 'git add -A && git commit -m start' : 'git init && git add -A && git commit -m start';
+      if (charter.autonomous) { bad(`Autonomous is ON but ${inRepo ? 'this git repository has no commit yet' : 'this folder is not a git repository yet'}: autonomous tasks will be refused until it has one. Run: ${fix}`); problems++; }
+      else warn(`${inRepo ? 'This git repository has no commit yet' : 'Not a git repository yet'} — needed before autonomous work. Run: ${fix}`);
     } else {
       const tip = sh(['rev-parse', '--short', `refs/heads/${g.integrationBranch}`]);
       ok(tip ? `'${g.integrationBranch}' exists @ ${tip}. See its work with: git log --oneline ${g.integrationBranch}` : `'${g.integrationBranch}' does not exist yet; it will be created from ${g.integrationBase || 'HEAD'} on the first task.`);
