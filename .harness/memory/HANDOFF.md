@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-21T11:09:21.704Z","from":"cloud","to":"local","branch":"lab","head":"7e89d9dbcc0c17a3e1ee8626ec5164bfc29809b3","host":"vm"} -->
-Written 2026-12-21 11:09 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-21T11:40:51.369Z","from":"cloud","to":"local","branch":"lab","head":"590422e63bae938754e40890acb5768fb7127949","host":"vm"} -->
+Written 2026-12-21 11:40 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 7e89d9dbc (1 commit(s) NOT pushed to origin/lab)
+- Branch: lab at 590422e63 (1 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try lab (1.0.59) in a real project, then git push origin lab:release.
+Owner decides: push 1.0.60 to lab (ask first). Then keep looking for friction on a fresh install.
 
 ## Notes from the last agent
 
-1.0.59: Skill Foundry removed (install, npx fetch, staleness check, doctor, tests); team.mjs link-skill + skills added; existing projects' Skill Foundry skills untouched and still work. R6 patch dropped. Lessons L1 and L3 in lessons.md still mention Skill Foundry: owner may want to update them. Tests 272+20, audit 27.
+1.0.60 committed (590422e): grouped install output with --verbose, no false no-AI-tool warning, session start lists linked skills. test 274+20, audit 27.
 
 ## Who does what
 
