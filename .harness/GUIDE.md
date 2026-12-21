@@ -178,7 +178,8 @@ so a verify never reverts them), all written with `node .harness/plan.mjs`:
   hands a step to the backlog when autopilot should run it.
 - **`HANDOFF.md`**: before you stop with work left, or when work moves between a cloud and a local agent (or another
   editor), run `handoff --next "<next step>" --note "<what they must know>"`, then commit and push it (ask first where
-  pushing needs the user's OK). The other side runs `git pull` and `plan.mjs pickup`, which checks the commit is there.
+  pushing needs the user's OK). The other side runs `git pull` and `plan.mjs pickup --check`, which checks the commit is
+  there and runs the project's check once (exit 3 when it is already red: that is what was handed over, not a new bug).
   Its "Waiting for a browser or a person" list holds done-contract checks the other side could not do (section 4, 1b):
   open the page, then `plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"`, commit and push. The list
   is kept by every later handoff while an item is open.

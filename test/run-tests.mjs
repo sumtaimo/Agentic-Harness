@@ -8640,6 +8640,22 @@ await test('1.0.66 rule lint: taught rules that contradict or repeat each other,
   assert(/agree with each other/.test(M('lint').stdout), 'clean after the person chose');
 });
 
+await test('1.0.67 pickup --check: the project check runs once before new work, so a check that was already red is known as what was handed over; without --check, pickup says how', () => {
+  const d = sandbox();
+  const P = (e, ...a) => node(d, ['.harness/plan.mjs', ...a], e);
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'p', scripts: { test: 'node -e "process.exit(0)"' } }));
+  P({ HARNESS_HOST: 'cloud-box' }, 'handoff', '--next', 'carry on');
+  const plain = P({ HARNESS_HOST: 'laptop' }, 'pickup');
+  assert(plain.status === 0 && /Before new work, run the project's check once \(npm test\): node \.harness\/plan\.mjs pickup --check/.test(plain.stdout), plain.stdout);
+  const ok = P({ HARNESS_HOST: 'laptop' }, 'pickup', '--check');
+  assert(ok.status === 0 && /Check before new work: PASS \(npm test/.test(ok.stdout), ok.stdout + ok.stderr);
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'p', scripts: { test: 'node -e "console.log(\'2 failing\');process.exit(1)"' } }));
+  const bad = P({ HARNESS_HOST: 'laptop' }, 'pickup', '--check');
+  assert(bad.status === 3 && /Check before new work: FAIL \(exit 1, npm test\)\. It was red before you changed anything/.test(bad.stdout) && /2 failing/.test(bad.stdout), bad.stdout + bad.stderr);
+  fs.rmSync(path.join(d, 'package.json'));
+  assert(/No project check was found/.test(P({ HARNESS_HOST: 'laptop' }, 'pickup').stdout), 'no check');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

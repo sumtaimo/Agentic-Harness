@@ -10,6 +10,20 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.67 — 2026-12-21
+
+- **Start from a known state after a handoff.** `node .harness/plan.mjs pickup --check` reads the handoff as before and
+  then runs the project's check once (the same command `verify` would pick), before any new work. PASS: you start from
+  working code. FAIL (exit 3): the code was already red when it was handed over; the agent tells the person and fixes it,
+  or asks the other side, before starting the next step, instead of taking the old failure for its own new bug. Without
+  `--check`, `pickup` says how to run it. Session start and AGENTS.md now point to `pickup --check`. (Anthropic's
+  long-running harness runs a basic test at the start of every session for the same reason.)
+- Who is affected: anyone handing work between a cloud and a local agent. No config, permission or hook change; `pickup`
+  without `--check` runs nothing.
+
+**សង្ខេបជាភាសាខ្មែរ:** `plan.mjs pickup --check` រត់ check របស់ project ម្តង បន្ទាប់ពីអាន handoff និងមុនការងារថ្មី។ ប្រសិនបើវាខូចរួចហើយ
+agent ដឹងថានោះជាអ្វីដែលគេប្រគល់មក មិនមែនកំហុសថ្មីរបស់ខ្លួនទេ ហើយប្រាប់អ្នកមុន។
+
 ## 1.0.66 — 2026-12-21
 
 - **Rules that disagree are found and asked about.** `node .harness/memory.mjs lint` checks the rules you taught

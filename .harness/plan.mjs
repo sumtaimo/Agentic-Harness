@@ -20,7 +20,8 @@
  *   node .harness/plan.mjs to-backlog P3 [--files a,b] [--check "npm test"] [--role DEV_ENGINEER]
  *                                                  hand a step to the harness backlog (READY) so autopilot runs it
  *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
- *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
+ *   node .harness/plan.mjs pickup [--check]        read HANDOFF.md, check its commit is here, mark it picked up;
+ *                                                  --check also runs the project's check once, before any new work
  *   node .harness/plan.mjs check                   is HANDOFF.md out of date? (commits since, plan moved on, commits/files it names
  *                                                  that are gone; newest evidence wins)   [--json]
  *   node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"
@@ -189,6 +190,24 @@ try {
       if (fl.length) console.log(`${fl.join('\n')}\n`);
       console.log(r.text.replace(/<!-- harness-handoff .*? -->\n?/, '').replace(/<!-- harness-checks-(start|end) -->\n?/g, '').replace(/ <!-- check \{.*?\} -->/g, '').trimEnd());
       if (!r.warnings.length) console.log(`\n(picked up${r.meta.pickedUpBy ? ` by the ${r.meta.pickedUpBy} agent` : ''}; the next session will not be reminded)`);
+      // 1.0.67: start from a known state. A check that is already red before you change anything is the other side's
+      // news, not your bug (Anthropic's long-running harness runs a basic test at the start of every session).
+      const { detectVerifyCmd, loadConfig, ROOT } = await import('./lib/common.mjs');
+      let cfg = {}; try { cfg = loadConfig(); } catch { cfg = {}; }
+      const det = detectVerifyCmd(ROOT, cfg);
+      if (!det?.real) console.log('\nNo project check was found (no test script or test files), so nothing can show whether the code works right now.');
+      else if (!has('--check')) console.log(`\nBefore new work, run the project's check once (${det.cmd}): node .harness/plan.mjs pickup --check. If it is already red, that is what you were handed, not something you broke.`);
+      else {
+        const { spawnSync } = await import('node:child_process');
+        const t0 = Date.now();
+        const c = spawnSync(det.cmd, { cwd: ROOT, shell: true, encoding: 'utf8', timeout: cfg.verifyTimeoutMs || 600000, maxBuffer: 32 * 1024 * 1024 });
+        const outText = `${c.stdout || ''}${c.stderr || ''}`.trim();
+        if (c.status === 0) console.log(`\nCheck before new work: PASS (${det.cmd}, ${Math.round((Date.now() - t0) / 1000)} s). You start from working code.`);
+        else {
+          console.log(`\nCheck before new work: FAIL (exit ${c.status ?? 'timeout'}, ${det.cmd}). It was red before you changed anything: tell the person, and fix it (or ask the other side) before starting the next step.\n${outText.split('\n').slice(-15).join('\n')}`);
+          process.exitCode = 3;
+        }
+      }
       break;
     }
     case 'check': case 'fresh': {

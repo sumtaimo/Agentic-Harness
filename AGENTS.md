@@ -46,8 +46,8 @@ you: do that task as the role it gives, follow its skill and interface contract,
 3. `.harness/memory/people.md` is the team page: when a decision needs a hat this person does not wear, say who to ask.
 4. Product foundation (`docs/foundation/product.md`, `domain.md`, `brand.md`): read by task, never paste whole. A
    `(fill me)` line is unknown; for a feature or UI task ask at most 3 skippable questions.
-5. Session start shows `HANDOFF.md` not picked up → `node .harness/plan.mjs pickup` first (it lists what git or PLAN.md
-   made out of date: newest evidence wins); a plan step in progress → carry on with it.
+5. Session start shows `HANDOFF.md` not picked up → `node .harness/plan.mjs pickup --check` first (it lists what git or
+   PLAN.md made out of date, newest evidence wins, and runs the check once); a plan step in progress → carry on with it.
 
 ## Memory (§2)
 `node .harness/memory.mjs remember "<rule>"` when the user corrects you or states a preference (then say "I'll remember:

@@ -597,7 +597,7 @@ export function planStatusLines() {
     out.push(`Plan (.harness/memory/PLAN.md): ${parts.join(', ')} — node .harness/plan.mjs`);
   }
   const h = waitingHandoff();
-  if (h) out.push(`HANDOFF.md from the ${h.meta.from || '?'} agent (${ago(h.meta.at)}) is not picked up yet: read it first with node .harness/plan.mjs pickup`);
+  if (h) out.push(`HANDOFF.md from the ${h.meta.from || '?'} agent (${ago(h.meta.at)}) is not picked up yet: read it first with node .harness/plan.mjs pickup --check (it also runs the project check once, so you know what you were handed)`);
   try { for (const c of planConflicts()) out.push(c.text); } catch { /* never block a session */ }
   if (h) {
     try {
@@ -635,6 +635,6 @@ export function promptHint() {
   const lines = [];
   if (p.current) lines.push(`[Plan] You are on ${p.current.id} "${p.current.title}" (step ${p.current.position} of ${p.total}). If this message changes that step, capture it first: node .harness/plan.mjs note --fix "<their words>". If it is a new idea, node .harness/plan.mjs note --idea "<their words>". Then carry on with ${p.current.id}; do not drop it unless the user says so.`);
   const h = waitingHandoff();
-  if (h) lines.push(`[Plan] HANDOFF.md from the ${h.meta.from || '?'} agent is not picked up yet: node .harness/plan.mjs pickup before you change anything.`);
+  if (h) lines.push(`[Plan] HANDOFF.md from the ${h.meta.from || '?'} agent is not picked up yet: node .harness/plan.mjs pickup --check before you change anything.`);
   return lines.join('\n');
 }
