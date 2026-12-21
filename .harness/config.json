@@ -59,7 +59,8 @@
     "autoLessons": true,
     "maxAutoLessons": 10,
     "maxLessonLines": 50,
-    "maxContextChars": 6000
+    "maxContextChars": 6000,
+    "startupBudgetTokens": 8000
   },
   "profiles": {
     "claude": {
