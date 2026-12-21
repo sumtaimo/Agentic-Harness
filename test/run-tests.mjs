@@ -8693,6 +8693,26 @@ await test('1.0.57 done contract traceability: leads are told to name tests by c
   assert(/✓ C1 → test\/a\.test\.js/.test(jp.stdout), 'judge prompt carries the trace:\n' + jp.stdout.slice(-1200));
 });
 
+await test('1.0.58 strictness strict: a done-contract criterion checked by "test" that no changed test names fails verify (the check itself passed); naming it passes; standard only reports', async () => {
+  const C = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'contract.mjs')).href);
+  assert(C.strictnessRules('strict').trace === 'gate' && C.strictnessRules('standard').trace === 'info' && C.strictnessRules('light').trace === 'off', 'levels');
+  const two = { criteria: [{ criterion: 'sum adds', check: 'test', how: 'test/a.test.js adds' }, { criterion: 'sum refuses text', check: 'test', how: 'test/a.test.js refuses' }] };
+  assert(/strictness strict: verify fails/.test(C.contractForLead(C.parseContract(two), { traceRequired: true })) && !/strictness strict/.test(C.contractForLead(C.parseContract(two))), 'lead prompt says it only under strict');
+  const s = sandbox(); setCfg(s, { strictness: 'strict' });
+  const id = runIdOf(vis(s, 'brief', '--goal', 'add sum with tests', '--files', 'src/a.js,test/a.test.js', '--check', PASS));
+  assert(vis(s, 'contract', id, JSON.stringify(two)).status === 0, 'contract');
+  const a = vis(s, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'sum', files: ['src/a.js'] }, { lead: 'lead-qa', goal: 'tests', files: ['test/a.test.js'] }]));
+  assert(a.status === 0 && /verify fails while a criterion checked by "test" has no test that names it/.test(a.stdout), a.stdout.slice(-1500));
+  agentsWrite(s, [['src/a.js', 'export const sum = (a, b) => a + b;'], ['test/a.test.js', "test('C1 sum adds', () => {});"]]);
+  const v = vis(s, 'verify', id);
+  const r = runJson(s, id);
+  assert(v.status !== 0 && r.status === 'FAILED' && /DONE_CONTRACT_TRACE/.test(v.stdout) && /names C2/.test(v.stdout) && /\? C2/.test(v.stdout) && r.lastVerify.traceGate.join() === 'C2', 'strict gate fails:\n' + v.stdout);
+  assert(read(s, 'src/a.js').includes('sum') && read(s, 'test/a.test.js').includes('C1'), 'nothing is reverted on a first failure');
+  agentsWrite(s, [['test/a.test.js', "test('C1 sum adds', () => {});\ntest('C2 sum refuses text', () => {});"]]);
+  const v2 = vis(s, 'verify', id);
+  assert(v2.status === 0 && runJson(s, id).status === 'PASSED' && /✓ C2 → test\/a\.test\.js/.test(v2.stdout) && /JUDGE REQUIRED/.test(v2.stdout), 'named: passes:\n' + v2.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

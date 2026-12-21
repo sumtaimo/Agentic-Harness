@@ -10,6 +10,20 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.58 — 2026-12-21
+
+- **Strict projects: every "test" criterion needs a test that names it.** Under `strictness: strict` (the owner's choice),
+  `verify` now fails while a done-contract criterion checked by `"test"` has no test changed in the run whose name
+  carries its id (`C2 …`), even when the check itself passed. The report names the missing ids and what lead-qa can do
+  (add the test, or start the name of the existing test that proves it with the id in an assigned test file); a normal
+  retry cycle follows, so after the last cycle the run halts and the files are restored as for any failure. Leads'
+  prompts say it under strict. `light` and `standard` are unchanged: `standard` still only reports the traceability.
+- Who is affected: only projects with `"strictness": "strict"` in `config.json`; no config, permission, hook or
+  rule-file change; nothing to do after updating.
+
+**សង្ខេបជាភាសាខ្មែរ:** នៅក្រោម `strictness: strict` ឥឡូវ `verify` មិនឆ្លងទេ ប្រសិនបើ criterion ប្រភេទ "test" ក្នុង done contract
+គ្មាន test ដែលដាក់ id របស់វា (`C2 …`) ក្នុងឈ្មោះ ទោះបី check ឆ្លងក៏ដោយ។ `light` និង `standard` នៅដដែល (`standard` គ្រាន់តែបង្ហាញ)។
+
 ## 1.0.57 — 2026-12-21
 
 - **Done contract → tests, traced.** Each lead's prompt now asks that a test written for a criterion checked by

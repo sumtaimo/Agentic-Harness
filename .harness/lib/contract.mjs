@@ -26,16 +26,16 @@ export const ALWAYS_STRICT = [
 ];
 
 const RULES = {
-  light: { contract: 'off', compactBrief: true, judgeEveryChange: false, intake: false, lenses: 'off' },
-  standard: { contract: 'recommended', compactBrief: false, judgeEveryChange: false, intake: true, lenses: 'recommended' },
-  strict: { contract: 'required', compactBrief: false, judgeEveryChange: true, intake: true, lenses: 'required' }
+  light: { contract: 'off', compactBrief: true, judgeEveryChange: false, intake: false, lenses: 'off', trace: 'off' },
+  standard: { contract: 'recommended', compactBrief: false, judgeEveryChange: false, intake: true, lenses: 'recommended', trace: 'info' },
+  strict: { contract: 'required', compactBrief: false, judgeEveryChange: true, intake: true, lenses: 'required', trace: 'gate' }
 };
 
 /** What a level relaxes or adds, in words for the brief. */
 export const STRICTNESS_SUMMARY = {
   light: 'no done contract, short brief, no intake questions (the judge and visual gate follow config.review as usual)',
   standard: 'done contract recommended before assign, full brief, intake questions for features and UI',
-  strict: 'done contract required before assign, the reviewer judges every change (docs-only and test-only too), and big changes need the tests and performance review lenses'
+  strict: 'done contract required before assign, the reviewer judges every change (docs-only and test-only too), big changes need the tests and performance review lenses, and verify fails while a done-contract criterion checked by "test" has no test that names it'
 };
 
 /**
@@ -131,10 +131,10 @@ export function formatContract(contract, { plain = false, heading = 'Done contra
 }
 
 /** The contract in a lead's prompt: what the reviewer will check this work against. */
-export function contractForLead(contract) {
+export function contractForLead(contract, { traceRequired = false } = {}) {
   if (!contract?.criteria?.length) return '';
   const tested = contract.criteria.some((c) => c.check === 'test');
-  return `\nDone contract (the reviewer will judge the run against exactly these; build so each one holds):\n${contract.criteria.map((c) => `- ${c.id} ${c.criterion} [checked by: ${c.check}: ${c.how}]`).join('\n')}${tested ? `\nIf you write the test for a criterion checked by "test", put its id at the start of the test's name (for example "${contract.criteria.find((c) => c.check === 'test').id} …"), so the controller can show which criterion each test proves.` : ''}`;
+  return `\nDone contract (the reviewer will judge the run against exactly these; build so each one holds):\n${contract.criteria.map((c) => `- ${c.id} ${c.criterion} [checked by: ${c.check}: ${c.how}]`).join('\n')}${tested ? `\nIf you write the test for a criterion checked by "test", put its id at the start of the test's name (for example "${contract.criteria.find((c) => c.check === 'test').id} …"), so the controller can show which criterion each test proves.${traceRequired ? ' This project is at strictness strict: verify fails while a criterion checked by "test" has no test that names it.' : ''}` : ''}`;
 }
 
 /**

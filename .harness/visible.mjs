@@ -179,7 +179,7 @@ function leadPrompt(run, lead, a, roles, skills) {
     `\n${UNTRUSTED_CONTENT_RULE}`,
     run.interfaceContract ? `\nShared interface contract (the other leads are building against exactly this, in parallel):\n${run.interfaceContract}` : '',
     run.acceptanceCriteria?.length ? `\nAcceptance criteria:\n${run.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
-    contractForLead(run.doneContract),
+    contractForLead(run.doneContract, { traceRequired: strictnessRules(run.strictness).trace === 'gate' }),
     `\nTask overall: ${run.goal}`,
     run.check?.real ? `\nHow your work is judged: after all leads finish, the controller runs \`${run.check.cmd}\` and only a pass counts. Use the exact file names, names and formats given above, handle the edge cases (empty, error, limits), and never weaken or skip a test to make it pass.` : '',
     sk.length ? `\nMandatory skill rules for you (use only the skills listed here; run a skill's engine/*.mjs script only if your role may run node${runsNode(role) ? ', which yours may' : ', which yours may not: report that step for DEV_ENGINEER instead'}):\n${sk.map((s) => `### ${s.name}\n${s.body}`).join('\n\n')}` : '',
@@ -241,7 +241,8 @@ function reportText(run, v) {
   if (v.status === 'PASSED' && run.reviewRequired && run.lenses?.length) L.push('', `BIG CHANGE — REVIEW LENSES (${run.lensesRequired ? 'REQUIRED, strictness strict' : 'recommended'}): start the read-only reviewer ${run.lenses.length + 1} times IN ONE MESSAGE (in parallel): once as above, and once per lens below, each with its own prompt. A narrow second read finds what one general review skims past on a large diff.`,
     ...run.lenses.map((l) => `  - ${l}: prompt from  node .harness/visible.mjs judge ${run.id} --prompt --lens ${l}   then  node .harness/visible.mjs judge ${run.id} --lens ${l} --file <report>`),
     '  Merge the findings yourself: drop duplicates and any that contradict the human\'s instructions, then send the rest to the responsible lead.');
-  if (v.status === 'PASSED' && run.lastVerify?.contractTrace?.length && !run.plain) L.push('', ...run.lastVerify.contractTrace);
+  if (run.lastVerify?.contractTrace?.length && (v.status === 'PASSED' ? !run.plain : run.lastVerify.traceGate)) L.push('', ...run.lastVerify.contractTrace);
+  if (v.status !== 'PASSED' && run.lastVerify?.traceGate) L.push(`  ✖ Strictness strict: verify fails until a test changed in this run names ${run.lastVerify.traceGate.join(', ')} (the check itself passed).`);
   if (v.status === 'PASSED' && run.doneContract?.criteria?.length) L.push('', ...formatContract(run.doneContract, { plain: run.plain, heading: run.plain ? 'What you should be able to see now (agreed before the work started; the reviewer checks each one):' : 'Done contract — the reviewer judges the run against each criterion (a passing check does not prove them by itself):' }));
   else if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
   L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
@@ -713,11 +714,15 @@ function verify() {
       attributionWarnings.push(`Assigned lead(s) changed files but had no report in --reports: ${missingReports.join(', ')}`);
     }
   }
-  const passed = !violations.length && check.ok && !safety.blocked;
-  // Done contract → tests: which "test" criteria a test changed in this run names (C1, C2…), shown to the human and the judge
-  const contractTrace = passed && run.doneContract?.criteria?.length ? traceContract(run.doneContract, cleanChanged.filter((f) => f in cur && isTestFilePath(f)).map((f) => {
+  const checksPassed = !violations.length && check.ok && !safety.blocked;
+  // Done contract → tests: which "test" criteria a test changed in this run names (C1, C2…), shown to the human and the judge.
+  // Under strictness strict (the owner's choice) it is a gate: a "test" criterion that no changed test names fails verify.
+  const contractTrace = checksPassed && run.doneContract?.criteria?.length ? traceContract(run.doneContract, cleanChanged.filter((f) => f in cur && isTestFilePath(f)).map((f) => {
     try { const p = path.join(ROOT, f); return { file: f, text: fs.statSync(p).size <= 512 * 1024 ? fs.readFileSync(p, 'utf8') : '' }; } catch { return { file: f, text: '' }; }
   })) : { items: [], missing: [], lines: [] };
+  const traceGate = strictnessRules(run.strictness).trace === 'gate' && contractTrace.missing.length > 0;
+  const traceFailure = traceGate ? `DONE_CONTRACT_TRACE: strictness strict needs a test for every criterion checked by "test", but no test changed in this run names ${contractTrace.missing.join(', ')}. lead-qa: add the test, or start the name of the existing test that proves it with the id (for example "${contractTrace.missing[0]} …") in an assigned test file, then verify again.` : '';
+  const passed = checksPassed && !traceGate;
   // Instructions an agent planted in a file (non-blocking: shown to the judge and the human)
   const planted = scanAddedInjection(cleanChanged.filter((f) => f in cur).map((f) => {
     const read = (p) => { try { const st = fs.statSync(p); return st.size <= 512 * 1024 ? fs.readFileSync(p, 'utf8') : ''; } catch { return ''; } };
@@ -750,7 +755,8 @@ function verify() {
   const rawTrace = !passed ? [
     ...violations,
     ...safety.blocking.map((b) => `PATCH_SAFETY: ${b}`),
-    ...(check.ok ? [] : [check.text])
+    ...(check.ok ? [] : [check.text]),
+    ...(traceFailure ? [traceFailure] : [])
   ].filter(Boolean).join('\n') : '';
   const diagnosis = !passed ? diagnoseVerifyFailure(rawTrace, {
     previousTrace: prevTrace,
@@ -758,7 +764,7 @@ function verify() {
     subtasks: run.assignments.map((a) => ({ id: a.lead, targetFiles: a.files || [] })),
     verifyCmd: run.check?.cmd || ''
   }) : null;
-  const failSummary = !passed ? String(violations[0] || safety.blocking[0] || check.text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 180) : '';
+  const failSummary = !passed ? String(violations[0] || safety.blocking[0] || (check.ok ? traceFailure : '') || check.text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 180) : '';
   if (!passed && !run.firstFailureSummary) run.firstFailureSummary = failSummary;
   if (!passed) run.lastFailureSummary = failSummary;
   run.lastVerify = {
@@ -773,6 +779,7 @@ function verify() {
     plantedInstructions: planted,
     changed: cleanChanged.slice(0, 200),
     ...(contractTrace.lines.length ? { contractTrace: contractTrace.lines } : {}),
+    ...(traceGate ? { traceGate: contractTrace.missing } : {}),
     ...(diagnosis ? { diagnosis } : {}),
     ...(rawTrace ? { trace: clipErrorTrace(rawTrace, 4000) } : {})
   };
