@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-21T11:56:37.824Z","from":"cloud","to":"local","branch":"lab","head":"66b5c6d23692da36a1410d36f2d2319bdb5ac3e5","host":"vm"} -->
-Written 2026-12-21 11:56 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-21T12:30:42.634Z","from":"cloud","to":"local","branch":"lab","head":"3a99e6f3367501618c0ee08190cdf3431592a1b9","host":"vm"} -->
+Written 2026-12-21 12:30 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 66b5c6d23 (1 commit(s) NOT pushed to origin/lab)
+- Branch: lab at 3a99e6f33 (1 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner decides: push 1.0.61 to lab (ask first); then whether to add the guard for Codex (.codex/hooks.json), Gemini CLI and Copilot CLI.
+Owner decides: push 1.0.62 to lab (ask first). Codex guard is untested in real Codex; Gemini CLI and Copilot CLI hooks are the possible next step.
 
 ## Notes from the last agent
 
-1.0.61 committed: skills found in every app's folder with 'read by'; guard asks on internal error. test 276+20, audit 27.
+1.0.62 committed: .codex/hooks.json for new installs, guard --codex. test 278+20, audit 27.
 
 ## Who does what
 
