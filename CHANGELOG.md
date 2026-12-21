@@ -10,6 +10,31 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.61 — 2026-12-21
+
+- **Skills in every AI app's folder.** `team.mjs skills`, `link-skill` and `doctor` now find a project's skills in every
+  folder the AI apps read, not only `.agents/skills/` and `.claude/skills/`: also `.github/skills/` (Copilot),
+  `.gemini/skills/` (Gemini CLI), `.cursor/skills/` (Cursor), `.devin/skills/` (Devin Desktop, formerly Windsurf) and the
+  legacy `.agent/skills/` (Antigravity) and `.windsurf/skills/`. `team.mjs skills` shows one line per skill with the apps
+  that read it, and says when a skill is only where Claude Code and Copilot see it (`.claude/skills/`) or only where
+  Claude Code does not (it reads `.claude/skills/` alone). `doctor` names the Claude-only ones once. (Each app's own
+  documentation, December 2026: Codex build-skills, Gemini CLI skills, Antigravity skills, GitHub Copilot customization
+  cheat sheet, Devin Desktop customizations.)
+- **The guard asks when it breaks.** If the harness guard hits an internal error, it now asks you before the step runs
+  (Claude Code `ask`, Antigravity `force_ask`) instead of letting it through: both apps run a tool when its safety hook
+  crashes. (Antigravity hooks documentation: "safety gates should exit 0 and print a deny decision even on internal
+  errors.") A normal check is unchanged.
+- Checked and already right: Antigravity reads `AGENTS.md`, `GEMINI.md` and `.agents/hooks.json` as the harness installs
+  them; Gemini CLI reads `GEMINI.md` and its `@AGENTS.md` import; Copilot and Devin Desktop read `AGENTS.md` directly, and Devin
+  Desktop still reads `.windsurfrules`; Antigravity's old Markdown workflows are deprecated, and the harness installs none.
+- Not built yet (owner's choice): the guard and the session-start note for Codex (`.codex/hooks.json`), Gemini CLI and
+  Copilot CLI (`.github/hooks/`), which today get only `AGENTS.md`.
+- Who is affected: everyone on update; no config, permission, hook or rule-file change; nothing to do after updating.
+
+**សង្ខេបជាភាសាខ្មែរ:** `team.mjs skills`, `link-skill` និង `doctor` ឥឡូវរក skill ក្នុង folder របស់ AI app គ្រប់ប្រភេទ (`.github/skills/`,
+`.gemini/skills/`, `.cursor/skills/`, `.devin/skills/` ...) ហើយប្រាប់ថា app ណាខ្លះអាន skill នីមួយៗ។ Claude Code អានតែ `.claude/skills/`
+ចំណែក app ផ្សេងទៀតអាន `.agents/skills/`។ ប្រសិនបើ guard ខូចខាងក្នុង វាសួរអ្នកមុន ជំនួសឲ្យការអនុញ្ញាតដោយស្ងាត់។
+
 ## 1.0.60 — 2026-12-21
 
 - **A shorter install that ends on the next step.** The installer used to print one line per file (over 100 lines on a

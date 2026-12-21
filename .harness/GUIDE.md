@@ -331,9 +331,12 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
   the task as whole words or phrases (a plural is fine; "token" does not match "tokenizer"). BA expanding a `feature` and QA running a `hunt` get skills the same way (role + keywords). A worker without a role gets
   no skills: give headless tasks one with `dispatch --role <ROLE>`. At most 2 skills reach one worker (best match first). The
   harness downloads no skills. **Bring your own:** a skill in the open `SKILL.md` format in `.agents/skills/<name>/` or
-  `.claude/skills/<name>/` (where editors read it) reaches harness workers once it is linked to roles:
+  `.claude/skills/<name>/` (where editors read it; `.github/skills/`, `.gemini/skills/`, `.cursor/skills/`, `.devin/skills/`
+  and the legacy `.agent/skills/` and `.windsurf/skills/` work too) reaches harness workers once it is linked to roles:
   `node .harness/team.mjs link-skill <folder> --roles <ROLE,…> --keywords "<words>"` (or `--auto`) writes the pointer
-  `.harness/skills/<name>/SKILL.md`; `node .harness/team.mjs skills` lists them and `doctor` names the unlinked ones. A skill whose `roles` exclude the worker's role is never injected. Only skills in the explicit list may
+  `.harness/skills/<name>/SKILL.md`; `node .harness/team.mjs skills` lists them with the AI apps that read each folder (Claude Code
+  reads only `.claude/skills/`; Codex, Gemini CLI, Antigravity, Copilot, Cursor and Devin/Windsurf read `.agents/skills/`) and
+  `doctor` names the unlinked ones and the ones only Claude Code and Copilot can see. A skill whose `roles` exclude the worker's role is never injected. Only skills in the explicit list may
   narrow a worker's tools; a skill added by keyword or `autoApply` brings its rules, never takes a tool away.
 - One step now: `node .harness/daemon.mjs --tick`. Scheduled: `node .harness/daemon.mjs --autonomous`
   (only one daemon per folder). When READY items run out, the PO_ARCHITECT proposes new ones

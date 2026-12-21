@@ -1,8 +1,9 @@
 /**
  * .harness/lib/skill-link.mjs — bring your own skills.
  *
- * Editors read skills in the open SKILL.md format from the project: Claude Code from .claude/skills/<name>/, Codex,
- * Cursor, Gemini CLI and Copilot from .agents/skills/<name>/ (`npx skills add …` installs there too). The harness's
+ * Editors read skills in the open SKILL.md format from the project. .agents/skills/<name>/ is the shared folder (Codex,
+ * Gemini CLI, Antigravity, Copilot, Cursor and Devin/Windsurf read it; `npx skills add …` installs there too); Claude Code
+ * reads only .claude/skills/, and some apps have a folder of their own (SKILL_APPS lists who reads which). The harness's
  * workers get a skill only through a pointer in .harness/skills/<name>/SKILL.md that says which roles get it and which
  * words in a task bring it in. linkSkill() writes that pointer for any SKILL.md inside the project; findLocalSkills()
  * lists the skills in those folders and whether they are linked. Nothing here downloads anything.
@@ -14,7 +15,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanInjection } from './guard.mjs';
 
-export const SKILL_FOLDERS = ['.claude/skills', '.agents/skills'];
+// Which apps read a project skill from which folder, from each app's own documentation (December 2026): Codex
+// (learn.chatgpt.com/docs/build-skills), Gemini CLI (geminicli.com/docs/cli/skills), Antigravity
+// (antigravity.google/docs/skills; .agent/skills is its legacy folder), GitHub Copilot (docs.github.com, customization
+// cheat sheet), Devin Desktop, formerly Windsurf (docs.devin.ai, customizations; .windsurf/skills is legacy), Cursor
+// (.cursor/skills and .agents/skills), Claude Code (.claude/skills).
+export const SKILL_APPS = {
+  '.agents/skills': ['Codex', 'Gemini CLI', 'Antigravity', 'Copilot', 'Cursor', 'Devin/Windsurf'],
+  '.claude/skills': ['Claude Code', 'Copilot'],
+  '.github/skills': ['Copilot'],
+  '.gemini/skills': ['Gemini CLI'],
+  '.cursor/skills': ['Cursor'],
+  '.devin/skills': ['Devin/Windsurf'],
+  '.windsurf/skills': ['Devin/Windsurf'],
+  '.agent/skills': ['Antigravity']
+};
+export const SKILL_FOLDERS = Object.keys(SKILL_APPS);
+/** The apps that read at least one of these skill folders. */
+export const appsFor = (folders) => [...new Set(folders.flatMap((f) => SKILL_APPS[f] || []))];
 export const LINK_MARK = 'harness-link';
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const STUB_MARK = 'starter-stub: agentic-harness';
@@ -53,7 +71,7 @@ export function isLinked(root, name) {
 }
 
 /**
- * The SKILL.md skills in .claude/skills/ and .agents/skills/: [{ name, dir, folder, description, linked, foundry, engine }].
+ * The SKILL.md skills in every app's skill folder (SKILL_FOLDERS): [{ name, dir, folder, description, linked, foundry, engine }].
  * `foundry` marks a skill Skill Foundry once installed (.foundry.json); it is a plain local skill now.
  */
 export function findLocalSkills(root) {

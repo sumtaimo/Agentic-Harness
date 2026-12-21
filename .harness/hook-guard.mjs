@@ -520,6 +520,15 @@ if (isMain) {
   }
 
   const isAgy = AGY_FLAG || Boolean(call?.toolCall || call?.hookEventName === 'PreToolUse');
+  // A guard that crashes must not let the step through unseen: Antigravity ignores a hook that fails and runs the tool
+  // ("safety gates should exit 0 and print a deny decision even on internal errors", antigravity.google/docs/hooks), and
+  // Claude Code treats a crash as a non-blocking error. So an internal error asks the person instead of allowing.
+  process.on('uncaughtException', (e) => {
+    const why = `the harness guard hit an internal error (${String(e?.message || e).slice(0, 160)}), so it could not check this step. Allow it only if you expected it; then run node .harness/doctor.mjs`;
+    if (isAgy) console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
+    else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `[harness guard] ${why}` } }));
+    process.exit(0);
+  });
   const root = resolveRoot(call);
   const tool = String(isAgy ? (call?.toolCall?.name || call?.tool_name || '') : (call?.tool_name || call?.toolCall?.name || ''));
   const ti = (isAgy ? (call?.toolCall?.args || call?.tool_input) : (call?.tool_input || call?.toolCall?.args)) || {};

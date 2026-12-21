@@ -8339,6 +8339,36 @@ await test('1.0.60 session start names the skills the project linked for its age
   assert(/Project skills the harness gives its agents: test-prep-planner \(QA_AUDITOR; when a task says "test plan", "qa checklist"\)/.test(out) && !/spec-writer \(/.test(out), out.split('\n').filter((l) => /skill/i.test(l)).join('\n'));
 });
 
+await test('1.0.61 skills: every app\'s skill folder is found (.github/skills, .gemini/skills, .cursor/skills, .devin/skills, legacy .agent/skills), each skill says which apps read it, a Claude-only skill gets a hint, and one in .github/skills can be linked', () => {
+  const { d } = skillProject();
+  const T = (...a) => node(d, ['.harness/team.mjs', ...a]);
+  ownSkill(d, '.claude/skills', 'claude-only');
+  ownSkill(d, '.github/skills', 'copilot-review');
+  ownSkill(d, '.agents/skills', 'shared-plan');
+  ownSkill(d, '.claude/skills', 'shared-plan');
+  ownSkill(d, '.agent/skills', 'old-agy');
+  const out = T('skills').stdout;
+  assert(/claude-only\s+\(\.claude\/skills\/claude-only\)[^\n]*\n\s+read by: Claude Code, Copilot\n/.test(out), out);
+  assert(/copilot-review\s+\(\.github\/skills\/copilot-review\)[^\n]*\n\s+read by: Copilot\n/.test(out) && /old-agy[^\n]*\n\s+read by: Antigravity\n/.test(out), out);
+  assert(/shared-plan\s+\(\.agents\/skills\/shared-plan, \.claude\/skills\/shared-plan\)[^\n]*\n\s+read by: Codex, Gemini CLI, Antigravity, Copilot, Cursor, Devin\/Windsurf, Claude Code\n/.test(out), 'one line per skill, both folders: ' + out);
+  assert(/claude-only: only Claude Code and Copilot read \.claude\/skills\/\. For Codex, Gemini CLI, Antigravity, Cursor, Devin\/Windsurf too, keep a copy in \.agents\/skills/.test(out) && /copilot-review, old-agy: Claude Code reads only \.claude\/skills\//.test(out), out);
+  assert(/1 skill\(s\) only in \.claude\/skills\/ \(claude-only\): Claude Code and Copilot read them/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor names the Claude-only skill');
+  const r = T('link-skill', '.github/skills/copilot-review', '--roles', 'QA_AUDITOR', '--keywords', 'review');
+  assert(r.status === 0 && /Linked copilot-review \(\.github\/skills\/copilot-review\/SKILL\.md\)/.test(r.stdout), r.stdout + r.stderr);
+});
+
+await test('1.0.61 the guard never lets a step through unseen when it crashes: Claude Code gets an ask, Antigravity a force_ask, both exit 0', () => {
+  const crash = 'data:text/javascript,process.cwd=()=>{throw new Error("boom")}';
+  const e2 = { ...env }; delete e2.CLAUDE_PROJECT_DIR; delete e2.HARNESS_ROOT;
+  const guard = path.join(REPO, '.harness', 'hook-guard.mjs');
+  const cc = spawnSync(process.execPath, ['--import', crash, guard], { cwd: os.tmpdir(), input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: '/x/a.js' } }), encoding: 'utf8', env: e2 });
+  const o = JSON.parse(cc.stdout || '{}');
+  assert(cc.status === 0 && o.hookSpecificOutput?.permissionDecision === 'ask' && /internal error \(boom\)/.test(o.hookSpecificOutput.permissionDecisionReason), cc.stdout + cc.stderr);
+  const agy = spawnSync(process.execPath, ['--import', crash, guard, '--agy'], { cwd: os.tmpdir(), input: JSON.stringify({ hookEventName: 'PreToolUse', toolCall: { name: 'edit_file', args: { Path: '/x/a.js' } } }), encoding: 'utf8', env: e2 });
+  const a = JSON.parse(agy.stdout || '{}');
+  assert(agy.status === 0 && a.decision === 'force_ask' && /internal error \(boom\)/.test(a.reason), agy.stdout + agy.stderr);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

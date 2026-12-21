@@ -169,13 +169,23 @@ if (cmd === 'validate') {
   console.log(errors.length ? `\n✖ ${errors.length} error(s) — run "node .harness/team.mjs validate"` : '\n✔ team is valid');
   if (warnings.length) warnings.forEach((w) => console.log(`! ${w}`));
 } else if (cmd === 'skills') {
-  // Bring your own skills: what is in .claude/skills/ and .agents/skills/, and whether harness workers get it.
-  const { findLocalSkills } = await import('./lib/skill-link.mjs');
+  // Bring your own skills: what is in each app's skill folder, which apps read it, and whether harness workers get it.
+  const { findLocalSkills, appsFor, SKILL_APPS } = await import('./lib/skill-link.mjs');
   const found = findLocalSkills(ROOT);
-  if (!found.length) console.log('No SKILL.md skills in .claude/skills/ or .agents/skills/ yet.\nAdd one (yours, or for example  npx skills add <owner/repo> ), then link it to the roles that should get it:\n  node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"');
+  if (!found.length) console.log('No SKILL.md skills in this project yet.\nAdd one to .agents/skills/<name>/ (the folder most AI apps read; yours, or for example  npx skills add <owner/repo> ), then link it to the roles that should get it:\n  node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"');
   else {
-    console.log('Skills in this project (your editor reads them; harness workers get only the linked ones):\n');
-    for (const f of found) console.log(`  ${f.linked ? '✔ linked ' : '· not linked'}  ${f.name}  (${f.dir})${f.description ? ` — ${f.description.slice(0, 90)}${f.description.length > 90 ? '…' : ''}` : ''}`);
+    console.log('Skills in this project (your AI apps read them; harness workers get only the linked ones):\n');
+    const byName = new Map();
+    for (const f of found) byName.set(f.name, [...(byName.get(f.name) || []), f]);
+    for (const [name, fs_] of byName) {
+      const f = fs_[0];
+      console.log(`  ${fs_.some((x) => x.linked) ? '✔ linked ' : '· not linked'}  ${name}  (${fs_.map((x) => x.dir).join(', ')})${f.description ? ` — ${f.description.slice(0, 90)}${f.description.length > 90 ? '…' : ''}` : ''}`);
+      console.log(`      read by: ${appsFor(fs_.map((x) => x.folder)).join(', ')}`);
+    }
+    const claudeOnly = [...byName].filter(([, fs_]) => fs_.every((x) => x.folder === '.claude/skills')).map(([n]) => n);
+    const noClaude = [...byName].filter(([, fs_]) => !fs_.some((x) => x.folder === '.claude/skills')).map(([n]) => n);
+    if (claudeOnly.length) console.log(`\n${claudeOnly.join(', ')}: only Claude Code and Copilot read .claude/skills/. For ${SKILL_APPS['.agents/skills'].filter((a) => a !== 'Copilot').join(', ')} too, keep a copy in .agents/skills/<name>/.`);
+    if (noClaude.length && found.some((x) => x.folder !== '.claude/skills')) console.log(`${claudeOnly.length ? '' : '\n'}${noClaude.join(', ')}: Claude Code reads only .claude/skills/; if you use Claude Code, keep a copy there too.`);
     const todo = found.filter((f) => !f.linked);
     if (todo.length) console.log(`\nLink one:  node .harness/team.mjs link-skill ${todo[0].dir} --roles <ROLE[,ROLE]> --keywords "<words a task uses>"\nRoles: ${Object.keys(roles).join(', ')}`);
   }

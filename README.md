@@ -197,7 +197,9 @@ offers to move them into `me.md` once (`node .harness/memory.mjs me from-profile
 or `.claude/skills/<name>/` (your editor reads it from there; `npx skills add <owner/repo>` installs one there too), then
 give it to the agents of a role: `node .harness/team.mjs link-skill .agents/skills/<name> --roles QA_AUDITOR --keywords "test case,regression"`.
 A task that uses one of those words brings the skill in; each agent gets at most 2 skills, the best match first.
-`node .harness/team.mjs skills` lists your skills and which ones the agents get.
+`node .harness/team.mjs skills` lists your skills, which AI apps read each one, and which ones the agents get. Claude Code
+reads only `.claude/skills/`; Codex, Gemini CLI, Antigravity, Copilot, Cursor and Devin/Windsurf read `.agents/skills/`, so a
+team on several apps keeps a copy in both.
 
 **New versions:** session start, `doctor` and the menu tell you when a newer harness is released (they read the
 version of the `release` branch about twice a day; nothing about you is sent). Update with

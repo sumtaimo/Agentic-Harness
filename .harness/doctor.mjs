@@ -196,7 +196,7 @@ for (const s of Object.values(skills)) {
   const badRoles = s.roles.filter((r) => !roles[r]);
   badRoles.length ? warn(`skill ${s.name}: unknown role(s) ${badRoles.join(', ')}`) : ok(`skill ${s.name} → roles ${s.roles.join(', ') || 'any'}${s.roles.filter((r) => roles[r]).map((r) => { const t = skillToolsFor(s, r); return t.length ? `; ${r}: ${t.join(', ')}` : ''; }).join('')}`);
 }
-// Skills of the project's own in .claude/skills/ and .agents/skills/ (where editors read them): harness workers get one only
+// Skills of the project's own in the apps' skill folders (.agents/skills/, .claude/skills/ and the others in SKILL_APPS): harness workers get one only
 // through a pointer in .harness/skills/<name>/SKILL.md (node .harness/team.mjs link-skill). Skill Foundry is no longer used
 // (1.0.59); skills it put here earlier keep working through their pointers, like any linked skill.
 {
@@ -213,6 +213,8 @@ for (const s of Object.values(skills)) {
     }
   }
   const unlinked = local.filter((x) => !x.linked);
+  const claudeOnly = [...new Set(local.map((x) => x.name))].filter((n) => local.filter((x) => x.name === n).every((x) => x.folder === '.claude/skills'));
+  if (claudeOnly.length) note(`${claudeOnly.length} skill(s) only in .claude/skills/ (${claudeOnly.slice(0, 5).join(', ')}${claudeOnly.length > 5 ? ', …' : ''}): Claude Code and Copilot read them, Codex, Gemini CLI, Antigravity, Cursor and Devin/Windsurf do not. For those apps, keep a copy in .agents/skills/<name>/ (see node .harness/team.mjs skills).`);
   if (unlinked.length) note(`${unlinked.length} skill(s) your editor reads are not given to harness workers: ${unlinked.slice(0, 5).map((x) => `${x.name} (${x.dir})`).join(', ')}${unlinked.length > 5 ? ', …' : ''}. To give one to a role: node .harness/team.mjs link-skill ${unlinked[0].dir} --roles <ROLE> --keywords "<words>"  (list: node .harness/team.mjs skills)`);
   const old = local.filter((x) => x.foundry);
   if (old.length) note(`${old.length} skill(s) came from Skill Foundry (${old.map((x) => x.name).join(', ')}). The harness no longer installs, fetches or checks Skill Foundry skills (1.0.59); these stay as your own local skills and keep working. Nothing updates them any more.`);
