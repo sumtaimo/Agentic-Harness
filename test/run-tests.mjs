@@ -2223,7 +2223,7 @@ await test('install: a fresh team.json is auto-routed to the detected engines; a
   assert(teamOf(skip).members.every((m) => m.engine === undefined), '--no-auto-assign must not route');
   const none = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-route-none-'));
   const rn = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), none], { encoding: 'utf8', env: { ...process.env, HARNESS_ENGINES: '' } });
-  assert(/no AI engine allowed yet/.test(rn.stdout) && teamOf(none).members.every((m) => m.engine === undefined), rn.stdout);
+  assert(/no AI tool allowed for background runs yet; your editor works without one/.test(rn.stdout) && teamOf(none).members.every((m) => m.engine === undefined), rn.stdout);
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-route-own-'));
   fs.mkdirSync(path.join(own, '.harness'), { recursive: true });
   const mine = JSON.stringify({ ...json(path.join(REPO, '.harness', 'team.json')), description: 'my own team' }, null, 2);
@@ -8313,6 +8313,30 @@ await test('1.0.58 strictness strict: a done-contract criterion checked by "test
   agentsWrite(s, [['test/a.test.js', "test('C1 sum adds', () => {});\ntest('C2 sum refuses text', () => {});"]]);
   const v2 = vis(s, 'verify', id);
   assert(v2.status === 0 && runJson(s, id).status === 'PASSED' && /✓ C2 → test\/a\.test\.js/.test(v2.stdout) && /JUDGE REQUIRED/.test(v2.stdout), 'named: passes:\n' + v2.stdout);
+});
+
+await test('1.0.60 a new user sees a short install: harness files grouped by folder (--verbose lists them), the files to fill in stay listed; the editor needs no AI tool allowed; the multi-model guide is a link', () => {
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-short-'));
+  spawnSync('git', ['init', '-q'], { cwd: p });
+  const r = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), p, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(r.status === 0, r.stderr);
+  const head = r.stdout.split('Done.')[0];
+  assert(/wrote  \d+ harness files in \.harness\//.test(head) && /wrote  \d+ named agents in \.claude\/agents\//.test(head) && /wrote  \d+ slash commands in \.claude\/commands\//.test(head), head);
+  assert(!/wrote  \.harness\/visible\.mjs/.test(head) && /\.harness\/charter\.md \(objectives left for you to fill in\)/.test(head) && /docs\/foundation\/product\.md \(blank form to fill in\)/.test(head) && /add --verbose to list every file/.test(head), head);
+  assert(head.split('\n').length < 35, `install output is still long (${head.split('\n').length} lines)`);
+  assert(/Working in your editor needs nothing more/.test(r.stdout) && /https:\/\/github\.com\/sumtaimo\/Agentic-Harness\/blob\/release\/docs\/MULTI-MODEL-SETUP\.md/.test(r.stdout) && !/^\s*! no AI/m.test(r.stdout), r.stdout.slice(-1500));
+  const again = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), p, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(/kept   \d+ harness files in \.harness\/ \(yours, already there, unchanged\)/.test(again.stdout) && !/kept   \.harness\/roles\//.test(again.stdout), again.stdout.split('Done.')[0]);
+  const v = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), p, '--no-auto-assign', '--verbose'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(/\.harness\/roles\/qa-auditor\.json/.test(v.stdout) && !/add --verbose/.test(v.stdout), 'verbose lists every file');
+});
+
+await test('1.0.60 session start names the skills the project linked for its agents (roles and the words that bring them in); starter skills are not listed', () => {
+  const { d } = skillProject();
+  ownSkill(d, '.agents/skills', 'test-prep-planner');
+  assert(node(d, ['.harness/team.mjs', 'link-skill', '.agents/skills/test-prep-planner', '--roles', 'QA_AUDITOR', '--keywords', 'test plan,qa checklist']).status === 0, 'linked');
+  const out = spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch'], { cwd: d, env: { ...env, HARNESS_ROOT: d }, encoding: 'utf8', input: '', timeout: 30000 }).stdout;
+  assert(/Project skills the harness gives its agents: test-prep-planner \(QA_AUDITOR; when a task says "test plan", "qa checklist"\)/.test(out) && !/spec-writer \(/.test(out), out.split('\n').filter((l) => /skill/i.test(l)).join('\n'));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -2,7 +2,7 @@
 /**
  * install.mjs — copy this harness into another project, without overwriting that project's files.
  *
- *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes]
+ *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--verbose]
  *     no skills are installed: bring your own (.agents/skills/ or .claude/skills/) and link them with  node .harness/team.mjs link-skill
  *   node install.mjs --reset [/path/to/your/project] [--autonomous off]   (clean a "Use this template" copy)
  *
@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const ARGS = process.argv.slice(2);
+const VERBOSE = ARGS.includes('--verbose');
 const RESET = ARGS.includes('--reset');
 const positional = ARGS.filter((a, i) => !a.startsWith('--') && ARGS[i - 1] !== '--autonomous');
 const target = (positional[0] || (RESET ? '.' : '')) && path.resolve(positional[0] || '.');
@@ -841,7 +842,7 @@ if (!ARGS.includes('--no-auto-assign') && report.some((r) => r.replaceAll('\\', 
   const routed = r.status === 0 && /Wrote the "engine"/.test(r.stdout || '');
   report.push(routed
     ? `routed team roles to your engines (${found ? found[1] : '?'}); see them with  node .harness/team.mjs show`
-    : `! no AI engine allowed yet${found ? ` (${found[1]})` : ''}: team members use "auto". Log in to one, allow it with  node .harness/engines.mjs  then run  node .harness/team.mjs auto-assign`);
+    : `note   no AI tool allowed for background runs yet${found && !/^none\b/i.test(found[1].trim()) ? ` (${found[1]})` : ''}; your editor works without one. For background runs: node .harness/engines.mjs, then node .harness/team.mjs auto-assign`);
 }
 
 // Autonomous mode ships ON (it only acts on READY tasks you add, and plans new ones only once the charter objectives
@@ -890,13 +891,39 @@ if (!ARGS.includes('--no-adapt-scopes')) {
 if (ARGS.includes('--with-skills') || ARGS.includes('--no-skills')) report.push('note   --with-skills / --no-skills do nothing any more: the harness no longer installs Skill Foundry skills. Add your own skill to .agents/skills/ or .claude/skills/, then: node .harness/team.mjs link-skill <its folder> --roles <ROLE>');
 
 console.log(`Installed the agentic harness into ${target}\n`);
-report.forEach((l) => console.log(`  ${l}`));
+// Say just enough (clig.dev): one line per group of the harness's own files, every other line as it is (files the person
+// fills in, their own files merged, warnings). --verbose lists every file.
+{
+  const GROUPS = [['.harness/', 'harness files in .harness/'], ['.claude/agents/', 'named agents in .claude/agents/'], ['.claude/commands/', 'slash commands in .claude/commands/']];
+  const OWN = /^\.harness\/(config\.json|charter\.md|team\.json|backlog\.json)$/;
+  const counts = new Map(); const firstAt = new Map(); const shown = [];
+  report.forEach((l) => {
+    const m = VERBOSE ? null : /^(wrote|updated|kept)\s+(\S+)(?: \(already existed\))?$/.exec(l);
+    const file = m ? m[2].replaceAll('\\', '/') : '';
+    // The owner's own settings stay on their own line, so a re-install shows they were kept.
+    const g = m && !OWN.test(file) && GROUPS.find(([pre]) => file.startsWith(pre));
+    if (!g) { shown.push(l); return; }
+    const key = `${m[1]}|${g[0]}`;
+    if (!counts.has(key)) { counts.set(key, 0); firstAt.set(key, shown.length); shown.push(key); }
+    counts.set(key, counts.get(key) + 1);
+  });
+  shown.forEach((l) => {
+    if (!counts.has(l)) { console.log(`  ${l}`); return; }
+    const [verb, pre] = l.split('|');
+    const n = counts.get(l);
+    let label = GROUPS.find(([p]) => p === pre)[1];
+    if (n === 1) label = label.replace(/^(\w+)s /, '$1 ');
+    console.log(`  ${verb.padEnd(6)} ${n} ${label}${verb === 'kept' ? ' (yours, already there, unchanged)' : ''}`);
+  });
+  if (!VERBOSE && counts.size) console.log('  (add --verbose to list every file)');
+}
 console.log(`
 Done. Your project now has the agentic harness. The workflow:
   human -> controller (task, charter, backlog, team) -> orchestrator (your editor session) -> named agents -> verify -> report to you
 Next steps:
-  1. Check the setup, then allow your AI tool once (it spends your own quota):
-       node .harness/doctor.mjs        then        node .harness/engines.mjs
+  1. Check the setup:  node .harness/doctor.mjs
+     (Working in your editor needs nothing more. Only background runs need one AI tool allowed once, with your own quota:
+      node .harness/engines.mjs)
   2. Tell it about the project in plain words: the "(fill me)" lines in .harness/charter.md ("Project objectives") and in
      docs/foundation/product.md, domain.md, brand.md (your editor AI can ask you the questions and fill them in).
   3. Ask for work in plain words:
@@ -905,7 +932,7 @@ Next steps:
                       /harness:simple <your idea>       (for people who do not code: plain steps, results in plain words)
        Antigravity, Cursor, VS Code:  just ask your AI; it follows AGENTS.md  (current state: node .harness/hook-session.mjs --brief)
        Terminal:      node .harness/start.mjs   (numbered menu and live status)
-  Several AI tools (claude, agy, codex)? See docs/MULTI-MODEL-SETUP.md in the harness repo, then  node .harness/team.mjs auto-assign
+  Several AI tools (claude, agy, codex)? See https://github.com/sumtaimo/Agentic-Harness/blob/release/docs/MULTI-MODEL-SETUP.md, then  node .harness/team.mjs auto-assign
   Autonomous mode is ON by default; it only acts on READY tasks you add. Turn it off: set "- autonomous: off" in .harness/charter.md
   (or install with  --autonomous off ). Every file above is plain text in your project; nothing is installed globally.`);
 

@@ -216,6 +216,13 @@ try {
   lines.push('- No command needed: when the person asks for work in plain words, pick the flow yourself (table in .claude/commands/harness.md; AGENTS.md "No command needed"), say which in one sentence, and run it with every check.');
   for (const l of planLines) lines.push(`- ${l}${l.startsWith('Plan') ? '. Work the plan in order; a message that changes the current step is captured with plan.mjs note --fix, a new idea with plan.mjs note --idea (AGENTS.md, "The Markdown workflow")' : ''}`);
   if (configError) lines.push(`- WARNING: .harness/config.json is invalid (${configError}); fix its JSON syntax before running tasks.`);
+  {
+    // Skills the project linked for harness workers (team.mjs link-skill): naming them at session start lets the
+    // orchestrator use their words in a goal (a session-start reminder raised skill use a lot in 2026 tests).
+    let linked = [];
+    try { const g = await import('./lib/governance.mjs'); linked = Object.values(g.loadSkills()).filter((x) => x.installedBy && !x.starterStub); } catch { /* never block a session */ }
+    if (linked.length) lines.push(`- Project skills the harness gives its agents: ${linked.slice(0, 6).map((x) => `${x.name} (${x.roles.join('/') || 'any role'}${x.autoApply ? '; every task' : x.keywords.length ? `; when a task says ${x.keywords.slice(0, 3).map((k) => `"${k}"`).join(', ')}` : ''})`).join(', ')}${linked.length > 6 ? ', …' : ''}. Use those words in a goal that needs one (list: node .harness/team.mjs skills).`);
+  }
   // The person at this machine (me.md, git-ignored). Onboarding happens in chat, never as a prompt here.
   if (person.kind === 'me') {
     const nm = person.me.fields.find((f) => f.key === 'name')?.value;

@@ -10,6 +10,32 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.60 — 2026-12-21
+
+- **A shorter install that ends on the next step.** The installer used to print one line per file (over 100 lines on a
+  new project), so the "Done" steps scrolled away. It now prints one line per folder it filled, such as
+  "wrote 57 harness files in .harness/", keeps listing every file you are asked to fill in (charter, product forms) and
+  every file of yours it changed, keeps your `config.json`, charter, team and backlog on their own lines, and ends with
+  the next steps. `--verbose` lists every file as before. (Command line
+  guidelines, clig.dev: say just enough by default, keep the detail behind a flag, suggest what to do next.)
+- **No false alarm about AI tools.** A new install no longer warns that "no AI tool" is allowed: working in your editor
+  needs none, so the installer and its first next step now say that only background runs need one AI tool allowed once
+  (`node .harness/engines.mjs`). The multi-model guide is now a link to the page on GitHub instead of a file path that
+  an installed project does not have.
+- **Session start names your linked skills.** When a project has linked its own skills to roles
+  (`team.mjs link-skill`), the session-start note lists them, with their roles and the words that bring them into a
+  task, so the editor AI knows they exist and uses those words in a goal. Starter skills are not listed. (A session-start
+  hook that names the available skills raised how often an agent used a skill it was not told to use from about 15%
+  to 62%, in an article on Towards Data Science; Martin Fowler, "Harness engineering": pair guides with sensors the agent
+  can read.)
+- Considered and left out: a first-run wizard (the editor AI already asks the `me.md` questions) and coloured output
+  (the harness stays plain text for every editor and log).
+- Who is affected: everyone on update; no config, permission, hook or rule-file change; nothing to do after updating.
+
+**សង្ខេបជាភាសាខ្មែរ:** ការដំឡើងឥឡូវបង្ហាញខ្លី (មួយបន្ទាត់ក្នុងមួយ folder ជំនួសឲ្យមួយបន្ទាត់ក្នុងមួយឯកសារ) ហើយបញ្ចប់ដោយជំហានបន្ទាប់
+ច្បាស់ៗ។ ចង់ឃើញឯកសារទាំងអស់ ថែម `--verbose`។ លែងព្រមានថា "គ្មាន AI tool" ទៀតហើយ ព្រោះធ្វើការក្នុង editor មិនត្រូវការ មានតែ
+background run ទេដែលត្រូវការ។ ពេលចាប់ផ្តើម session វាប្រាប់ឈ្មោះ skill ដែល project បានភ្ជាប់ទៅ role ដើម្បីឲ្យ AI ប្រើវា។
+
 ## 1.0.59 — 2026-12-21
 
 - **Skill Foundry is removed; bring your own skills.** The owner no longer maintains Skill Foundry, so the harness
