@@ -323,7 +323,9 @@ export function readHandoff(file = PLAN_FILES.handoff) {
   return { text, meta };
 }
 
-export function writeHandoff({ from = detectSide(), to = null, next = '', note = '', extra = [] } = {}) {
+export function writeHandoff({ from = detectSide(), to = null, next = '', note = '', extra = [], checks = [] } = {}) {
+  const before = readHandoff();
+  const keep = carriedChecks(before).filter((i) => !checks.some((c) => c.key === i.key));
   const side = from === 'cloud' ? 'cloud' : 'local';
   const other = to || (side === 'cloud' ? 'local' : 'cloud');
   const g = gitFacts();
@@ -341,6 +343,8 @@ export function writeHandoff({ from = detectSide(), to = null, next = '', note =
     if (p.inbox.length) L.push(`- Inbox: ${p.inbox.length} note(s) not sorted yet (node .harness/plan.mjs show)`);
   } else L.push('- Plan: none yet (.harness/memory/PLAN.md)');
   for (const e of extra) L.push(`- ${e}`);
+  const checkLines = renderChecks([...keep, ...checks]);
+  if (checkLines.length) L.push('', ...checkLines);
   L.push('', '## Next step', '', nextText);
   if (clean(note)) L.push('', '## Notes from the last agent', '', clean(note, 2000));
   L.push('', '## Who does what', '',
@@ -350,6 +354,115 @@ export function writeHandoff({ from = detectSide(), to = null, next = '', note =
     '- Handing back: node .harness/plan.mjs handoff --next "<the next step>" --note "<what the other side must know>", commit and push it.');
   write(PLAN_FILES.handoff, L.join('\n') + '\n');
   return { meta, git: g, plan: p, next: nextText };
+}
+
+// ───────────── HANDOFF.md: checks waiting for a browser or a person (1.0.63) ─────────────
+//
+// A done-contract criterion that needs browser or human evidence cannot be closed by an agent without a browser (a cloud
+// agent). verify lists it here, in its own marked section of HANDOFF.md, so the local agent (or the person) sees it at
+// pickup. The section survives the next handoff while an item is open, so it is never lost when the other side writes its
+// own handoff. Each line: "- [ ] <run>/<id> (browser|human) <criterion> — check: <how>", a hidden JSON note at its end.
+
+const CHECKS_START = '<!-- harness-checks-start -->';
+const CHECKS_END = '<!-- harness-checks-end -->';
+export const CHECKS_HEADING = '## Waiting for a browser or a person';
+const CHECK_LINE_RE = /^- \[( |x|X)\] (\S+\/C\d+) \((browser|human)\) (.*?)(?:\s*<!-- check (\{.*?\}) -->)?\s*$/;
+
+/** The checks listed in a HANDOFF.md text: [{ key, run, id, evidence, text, done, meta }]. Lines it does not understand are skipped. */
+export function parseHandoffChecks(text = '') {
+  const a = text.indexOf(CHECKS_START); const b = text.indexOf(CHECKS_END);
+  if (a < 0 || b < a) return [];
+  return text.slice(a + CHECKS_START.length, b).split('\n').map((line) => {
+    const m = line.trim().match(CHECK_LINE_RE);
+    if (!m) return null;
+    let meta = {};
+    try { meta = m[5] ? JSON.parse(m[5]) : {}; } catch { meta = {}; }
+    const [run, id] = [m[2].slice(0, m[2].lastIndexOf('/')), m[2].slice(m[2].lastIndexOf('/') + 1)];
+    return { key: m[2], run, id, evidence: m[3], text: m[4].replace(/\s+✓ .*$/, '').trim(), done: m[1] !== ' ', meta };
+  }).filter(Boolean);
+}
+
+function renderChecks(items) {
+  if (!items.length) return [];
+  const open = items.filter((i) => !i.done).length;
+  return [CHECKS_HEADING, '', CHECKS_START,
+    `${open ? `${open} done-contract check(s) an agent without a browser could not do. Open the page in a real browser (or ask the person), then mark each one: node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>" (a person who looked: --by "<name>", in their own terminal). A "(human)" check needs a person.` : 'All checked: the side that wrote them picks the results up with node .harness/plan.mjs pickup.'}`,
+    ...items.map((i) => `- [${i.done ? 'x' : ' '}] ${i.key} (${i.evidence}) ${clean(i.text, 400)}${i.done ? ` ✓ ${i.meta.way === 'human' ? `a person (${clean(i.meta.by, 80)}) said yes` : 'seen in a browser'}${i.meta.note ? `: ${clean(i.meta.note, 200)}` : ''}` : ''} <!-- check ${JSON.stringify(i.meta || {})} -->`),
+    CHECKS_END];
+}
+
+/** Put the checks section into a handoff text: replace it, or add it before "## Next step". */
+function withChecks(text, items) {
+  const lines = renderChecks(items);
+  const a = text.indexOf(CHECKS_START); const b = text.indexOf(CHECKS_END);
+  if (a >= 0 && b > a) {
+    const head = text.lastIndexOf(CHECKS_HEADING, a);
+    const from = head >= 0 && head < a ? head : a;
+    const rest = text.slice(b + CHECKS_END.length).replace(/^\n+/, '');
+    return lines.length ? `${text.slice(0, from)}${lines.join('\n')}\n\n${rest}` : `${text.slice(0, from).replace(/\n+$/, '\n\n')}${rest}`;
+  }
+  if (!lines.length) return text;
+  const at = text.indexOf('\n## Next step');
+  return at >= 0 ? `${text.slice(0, at + 1)}${lines.join('\n')}\n\n${text.slice(at + 1)}` : `${text.replace(/\n+$/, '')}\n\n${lines.join('\n')}\n`;
+}
+
+/** Which checks a new handoff carries: every open one, and a done one only once (so the other side sees the result). */
+function carriedChecks(h) {
+  if (!h) return [];
+  return parseHandoffChecks(h.text).filter((i) => !i.done || !i.meta.carried).map((i) => (i.done ? { ...i, meta: { ...i.meta, carried: true } } : i));
+}
+
+/**
+ * verify: hand the checks of a run that this agent cannot do to the other side. A waiting handoff written here gets them
+ * in place; otherwise a new handoff is written (with the open checks of the old one kept). Returns { file, added, fresh }.
+ */
+export function handOffChecks(items = [], { from = detectSide() } = {}) {
+  const at = new Date().toISOString();
+  const h = readHandoff();
+  const have = h ? parseHandoffChecks(h.text) : [];
+  const add = items.filter((i) => !have.some((x) => x.key === i.key && !x.done)).map((i) => ({ key: i.key, run: i.key.split('/')[0], id: i.key.split('/')[1], evidence: i.evidence, text: i.text, done: false, meta: { added: at } }));
+  if (!add.length) return { file: PLAN_FILES.handoff, added: [], fresh: false };
+  const ownWaiting = h && !h.meta.pickedUpAt && h.meta.host === thisHost();
+  if (ownWaiting) {
+    const merged = [...have.filter((x) => !add.some((a) => a.key === x.key)), ...add];
+    const meta = { ...h.meta, at };
+    write(PLAN_FILES.handoff, withChecks(h.text, merged).replace(HEADER_RE, `<!-- harness-handoff ${JSON.stringify(meta)} -->`));
+    return { file: PLAN_FILES.handoff, added: add.map((a) => a.key), fresh: false };
+  }
+  writeHandoff({ from, next: `Check in a real browser what the ${from === 'cloud' ? 'cloud' : 'other'} agent could not see: the list under "${CHECKS_HEADING.slice(3)}".`, note: h ? `The earlier handoff (${h.meta.at || '?'}) is in git history.` : '', checks: add });
+  return { file: PLAN_FILES.handoff, added: add.map((a) => a.key), fresh: true };
+}
+
+/** Mark one check done in HANDOFF.md (the local side saw it in a browser, or a person said yes). Returns the item. */
+export function markHandoffCheck(key, { way, by = '', note = '', sha256 = '' } = {}) {
+  const h = readHandoff();
+  const items = h ? parseHandoffChecks(h.text) : [];
+  const item = items.find((i) => i.key.toLowerCase() === String(key || '').toLowerCase());
+  if (!item) fail(`No check "${key}" in .harness/memory/HANDOFF.md${items.length ? ` (it lists: ${items.map((i) => i.key).join(', ')})` : ' (it lists none)'}. git pull first if the other side just wrote it.`);
+  if (item.evidence === 'human' && way !== 'human') fail(`${item.key} needs a person: a screenshot is not enough. The person who looked runs, in their own terminal: node .harness/plan.mjs checked ${item.key} --by "<name>" --note "<what they checked>"`);
+  item.done = true;
+  item.meta = { ...item.meta, done: new Date().toISOString(), way, ...(by ? { by: clean(by, 80) } : {}), ...(note ? { note: clean(note, 200) } : {}), ...(sha256 ? { sha256 } : {}), host: thisHost() };
+  delete item.meta.carried;
+  write(PLAN_FILES.handoff, withChecks(h.text, items));
+  return item;
+}
+
+/** The done checks for one run (for visible.mjs to record as evidence): [{ id, way, by, at }]. */
+export function doneChecksFor(runId) {
+  const h = readHandoff();
+  return (h ? parseHandoffChecks(h.text) : []).filter((i) => i.done && i.run === runId).map((i) => ({ id: i.id, way: i.meta.way === 'human' ? 'human' : 'screenshot', by: i.meta.by || '', at: i.meta.done || '' }));
+}
+
+/** Close the checks of a run that were done on this machine (visual attach/confirm) so the other side does not redo them. */
+export function closeHandoffChecks(runId, ids = [], { way = 'screenshot', by = '', note = '' } = {}) {
+  const h = readHandoff();
+  if (!h) return [];
+  const items = parseHandoffChecks(h.text);
+  const hit = items.filter((i) => !i.done && i.run === runId && ids.includes(i.id) && (i.evidence === 'browser' || way === 'human'));
+  if (!hit.length) return [];
+  for (const i of hit) { i.done = true; i.meta = { ...i.meta, done: new Date().toISOString(), way, ...(by ? { by: clean(by, 80) } : {}), ...(note ? { note: clean(note, 200) } : {}), host: thisHost() }; }
+  write(PLAN_FILES.handoff, withChecks(h.text, items));
+  return hit.map((i) => i.key);
 }
 
 /** Read the handoff, check that its commit is in this folder, and mark it picked up. Never changes code. */
@@ -385,6 +498,8 @@ export function planStatusLines() {
   }
   const h = waitingHandoff();
   if (h) out.push(`HANDOFF.md from the ${h.meta.from || '?'} agent (${ago(h.meta.at)}) is not picked up yet: read it first with node .harness/plan.mjs pickup`);
+  const checks = parseHandoffChecks(readHandoff()?.text || '').filter((i) => !i.done);
+  if (checks.length) out.push(`HANDOFF.md: ${checks.length} check(s) wait for a browser or a person (${checks.slice(0, 4).map((i) => `${i.key} ${i.evidence}`).join(', ')}${checks.length > 4 ? ', …' : ''}). With a browser: open the page, then node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "…"`);
   return out;
 }
 

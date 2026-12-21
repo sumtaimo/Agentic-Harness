@@ -146,7 +146,7 @@ export function formatJudge(agent, verdict, decision) {
   const L = [`JUDGE — ${agent}: ${decision.approved ? 'APPROVED ✔' : 'BLOCKED ✖'}${verdict.summary ? ` — ${verdict.summary}` : ''}`,
     `  Scores: ${Object.entries(verdict.scores).map(([k, s]) => `${k} ${s === null ? 'n/a' : `${s}/5`}`).join(' · ')}`];
   if (verdict.doneVsGood) L.push(`  Done vs Good — the original goal: ${verdict.doneVsGood.intent}`, '  Still weak or missing:', ...verdict.doneVsGood.weak.map((w) => `    - ${w}`));
-  if (Array.isArray(verdict.contract) && verdict.contract.length) L.push('  Done contract:', ...verdict.contract.map((c) => `    ${c.met === true ? '✔' : '✖'} ${c.id} — ${c.evidence}`));
+  if (Array.isArray(verdict.contract) && verdict.contract.length) L.push('  Done contract:', ...verdict.contract.map((c) => `    ${c.met === true ? (c.notChecked ? '?' : '✔') : '✖'} ${c.id} — ${c.evidence}${c.notChecked ? ` (reviewer says met; ${c.notChecked})` : ''}`));
   if (!decision.approved) L.push(...decision.reasons.map((r) => `  ✖ ${r}`));
   for (const f of verdict.findings) L.push(`  [${f.severity}] ${f.file || '(no file)'}${f.line ? `:${f.line}` : ''} — ${f.issue}${f.fix ? ` → ${f.fix}` : ''}`);
   return L.join('\n');
@@ -267,8 +267,24 @@ export function isUiFile(file) { return UI_FILE_RE.test(String(file || '').repla
 /** UI changed and nobody has confirmed it looks right yet (a human confirmation, or a screenshot attached as evidence). */
 export function visualPending(run) { return Boolean(run?.visualRequired) && !run?.visual?.ok; }
 
-/** The run is finished only when the judge approved (when one is required) AND the visual gate is open (when UI changed). */
-export function reviewComplete(run) { return (!run?.reviewRequired || judgeApproved(run)) && !visualPending(run); }
+/** Done-contract evidence (1.0.63, lib/contract.mjs): ways a record was made. A person's yes covers both kinds; a screenshot or a browser test covers "browser" only. */
+export const PERSON_WAYS = ['human', 'handoff-human'];
+export const BROWSER_WAYS = ['screenshot', 'browser-test', 'handoff-screenshot', ...PERSON_WAYS];
+export function evidenceMet(need, record) {
+  if (!record?.how) return false;
+  return need.evidence === 'human' ? PERSON_WAYS.includes(record.how) : BROWSER_WAYS.includes(record.how);
+}
+
+/** The needs of a run that have no evidence yet: [{ id, evidence }]. */
+export function evidenceMissing(run) {
+  return (run?.evidenceNeeded || []).filter((n) => !evidenceMet(n, run.evidence?.[n.id]));
+}
+
+/** A done-contract criterion still needs evidence from a browser or a person (verify set run.evidenceNeeded). */
+export function evidencePending(run) { return evidenceMissing(run).length > 0; }
+
+/** The run is finished only when the judge approved (when one is required), the visual gate is open (when UI changed) and every criterion that needs browser or human evidence has it. */
+export function reviewComplete(run) { return (!run?.reviewRequired || judgeApproved(run)) && !visualPending(run) && !evidencePending(run); }
 
 const IMAGE_MIN_BYTES = 1024;
 const IMAGE_MAX_BYTES = 20 * 1024 * 1024;

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VISIBLE_TERMINAL } from './lib/handoff.mjs';
-import { judgeApproved, visualPending, lensesPending } from './lib/guard.mjs';
+import { judgeApproved, visualPending, lensesPending, evidencePending, evidenceMissing } from './lib/guard.mjs';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log('hook-stop.mjs — Stop hook for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json). Blocks premature completion when a visible.mjs run is still DELEGATED/FAILED/REVIEW_BLOCKED or awaits judge/visual review. Silent for workers and on re-entry.');
@@ -60,7 +60,10 @@ export function pendingStopReason(root) {
     return `Unfinished harness run ${r.id} ("${r.title}", status ${r.status}). Run \`node .harness/visible.mjs verify ${r.id}\` (or \`rollback ${r.id}\`) before finishing.`;
   }
   // 2. Passed run still awaiting mandatory judge or UI visual gate
-  const awaiting = runs.filter((r) => r.status === 'PASSED' && ((r.reviewRequired && !judgeApproved(r)) || visualPending(r)));
+  // Evidence a browser or a person must give (1.0.63) blocks the stop only where it can be given here: an agent without a
+  // browser already handed it to the other side in HANDOFF.md, so it may stop.
+  const localEvidence = (r) => evidencePending(r) && !r.evidenceHandoff;
+  const awaiting = runs.filter((r) => r.status === 'PASSED' && ((r.reviewRequired && !judgeApproved(r)) || visualPending(r) || localEvidence(r)));
   if (awaiting.length) {
     const r = awaiting[awaiting.length - 1];
     const parts = [];
@@ -70,6 +73,7 @@ export function pendingStopReason(root) {
         : `reviewer judge (\`node .harness/visible.mjs judge ${r.id} --agent reviewer --file <report>\`)`);
     }
     if (visualPending(r)) parts.push(`visual review (\`node .harness/visible.mjs visual attach ${r.id} ...\` or human \`visual confirm ${r.id}\`)`);
+    if (localEvidence(r)) parts.push(`evidence from a browser or a person for ${evidenceMissing(r).map((n) => `${n.id} (${n.evidence})`).join(', ')} (open the page and \`node .harness/visible.mjs visual attach ${r.id} --screenshot <png> --note "…"\`, or a person's \`visual confirm ${r.id}\`; say "not checked in a browser", never "done")`);
     return `Run ${r.id} ("${r.title}") passed checks but is NOT DONE yet — still awaiting ${parts.join(' and ')}.`;
   }
   return '';

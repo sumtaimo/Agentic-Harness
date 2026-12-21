@@ -47,10 +47,10 @@ plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear mes
 helpIfAsked(import.meta.url);
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
-import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, traceContract, CONTRACT_VERDICT_FORMAT } from './lib/contract.mjs';
-import { loadPlan, currentStep } from './lib/plan.mjs';
+import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, traceContract, CONTRACT_VERDICT_FORMAT, evidenceNeeds, evidenceLines, evidenceMissing, browserAvailability, testsNaming } from './lib/contract.mjs';
+import { loadPlan, currentStep, handOffChecks, doneChecksFor, closeHandoffChecks } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
-import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, REVIEW_LENSES, pickLenses, lensKey, lensesPending, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
+import { JUDGE_AGENTS, JUDGE_DEFAULT_MIN_SCORE, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, UNTRUSTED_CONTENT_RULE, scanInjection, taskText, injectionHoldReason, isReviewableFile, reviewPolicy, judgeApproved, scanAddedInjection, isUiFile, visualPending, reviewComplete, REVIEW_LENSES, pickLenses, lensKey, lensesPending, evidencePending, checkVisualEvidence, checkVisualConfirmOrigin, checkHumanApprovalOrigin, askVisualConfirm } from './lib/guard.mjs';
 import { VISIBLE_TERMINAL, MAX_VISIBLE_FILES, normalizeEditor, editorDisplayName, editorUsageKey, visibleRunDir, listVisibleRuns, stripSlash, insideTargets, captureSnapshot, diffSnapshots, restoreVisibleFiles, revertedDirFor, gitScopedSnapshotUsable, gitHead, findDefaultHandoffRun, inspectVisibleRun, buildHandoffPrompt, formatHandoffText } from './lib/handoff.mjs';
 
 if (process.env.HARNESS_WORKER === '1') { console.error('Harness workers must not use the editor workflow.'); process.exit(2); }
@@ -241,6 +241,8 @@ function reportText(run, v) {
     '  Merge the findings yourself: drop duplicates and any that contradict the human\'s instructions, then send the rest to the responsible lead.');
   if (run.lastVerify?.contractTrace?.length && (v.status === 'PASSED' ? !run.plain : run.lastVerify.traceGate)) L.push('', ...run.lastVerify.contractTrace);
   if (v.status !== 'PASSED' && run.lastVerify?.traceGate) L.push(`  ✖ Strictness strict: verify fails until a test changed in this run names ${run.lastVerify.traceGate.join(', ')} (the check itself passed).`);
+  if (v.status === 'PASSED' && run.evidenceNeeded?.length) L.push('', ...evidenceLines(run, { plain: Boolean(run.plain) }));
+  if (v.status === 'PASSED' && run.evidenceHandoffError) L.push(`  ⚠ Could not add the checks to HANDOFF.md (${run.evidenceHandoffError}): write the handoff yourself with node .harness/plan.mjs handoff, and list them.`);
   if (v.status === 'PASSED' && run.doneContract?.criteria?.length) L.push('', ...formatContract(run.doneContract, { plain: run.plain, heading: run.plain ? 'What you should be able to see now (agreed before the work started; the reviewer checks each one):' : 'Done contract — the reviewer judges the run against each criterion (a passing check does not prove them by itself):' }));
   else if (v.status === 'PASSED' && run.acceptanceCriteria?.length) L.push('', 'Acceptance criteria — confirm each one yourself (a passing check does not prove them by itself):', ...run.acceptanceCriteria.map((c) => `  ☐ ${c}`));
   L.push(...formatAdvice(adviseAfterVerify(run, v, { maxCycles: config.maxCycles ?? 3 }), { plain: Boolean(run.plain) }));
@@ -471,7 +473,7 @@ function contract() {
   const run = loadRun(id);
   const plain = has('--plain') || Boolean(run.plain);
   if (has('--prompt')) {
-    console.log(contractPrompt(run, { plain, language: plain ? (readMe()?.fields || []).find((f) => f.key === 'language')?.value || '' : '', planStep: planStepSee() }));
+    console.log(contractPrompt(run, { plain, language: plain ? (readMe()?.fields || []).find((f) => f.key === 'language')?.value || '' : '', planStep: planStepSee(), strictness: run.strictness }));
     return;
   }
   if (run.status !== 'BRIEFED') die(`Run ${id} is ${run.status}: the done contract is agreed before the leads start (before assign). For a new contract, roll back and brief again.`);
@@ -594,7 +596,7 @@ function runCheck(run) {
 function verify() {
   const run = loadRun(positional[0]);
   if (!['DELEGATED', 'FAILED', 'REVIEW_BLOCKED'].includes(run.status)) die(`Run ${run.id} is ${run.status}; it can only be verified after assign (DELEGATED), after a failed verify, or after the judge blocked it (REVIEW_BLOCKED).`);
-  if (run.status === 'REVIEW_BLOCKED') { delete run.reviews; delete run.visual; fs.rmSync(path.join(runDir(run.id), 'judge.md'), { force: true }); } // the code changed: it needs a fresh judge verdict
+  if (run.status === 'REVIEW_BLOCKED') { delete run.reviews; delete run.visual; delete run.evidence; fs.rmSync(path.join(runDir(run.id), 'judge.md'), { force: true }); } // the code changed: it needs a fresh judge verdict
   const prevTrace = run.lastVerify && !run.lastVerify.passed ? (run.lastVerify.trace || run.lastVerify.check || '') : '';
   const shots = screenshotArgs(run);
   const reportsIn = readInput({ inline: flag('--reports'), fileFlags: ['--reports-file', '--file'], stdin: has('--stdin'), what: 'agent reports JSON' });
@@ -706,9 +708,10 @@ function verify() {
   const checksPassed = !violations.length && check.ok && !safety.blocked;
   // Done contract → tests: which "test" criteria a test changed in this run names (C1, C2…), shown to the human and the judge.
   // Under strictness strict (the owner's choice) it is a gate: a "test" criterion that no changed test names fails verify.
-  const contractTrace = checksPassed && run.doneContract?.criteria?.length ? traceContract(run.doneContract, cleanChanged.filter((f) => f in cur && isTestFilePath(f)).map((f) => {
+  const changedTests = checksPassed && run.doneContract?.criteria?.length ? cleanChanged.filter((f) => f in cur && isTestFilePath(f)).map((f) => {
     try { const p = path.join(ROOT, f); return { file: f, text: fs.statSync(p).size <= 512 * 1024 ? fs.readFileSync(p, 'utf8') : '' }; } catch { return { file: f, text: '' }; }
-  })) : { items: [], missing: [], lines: [] };
+  }) : [];
+  const contractTrace = checksPassed && run.doneContract?.criteria?.length ? traceContract(run.doneContract, changedTests) : { items: [], missing: [], lines: [] };
   const traceGate = strictnessRules(run.strictness).trace === 'gate' && contractTrace.missing.length > 0;
   const traceFailure = traceGate ? `DONE_CONTRACT_TRACE: strictness strict needs a test for every criterion checked by "test", but no test changed in this run names ${contractTrace.missing.join(', ')}. lead-qa: add the test, or start the name of the existing test that proves it with the id (for example "${contractTrace.missing[0]} …") in an assigned test file, then verify again.` : '';
   const passed = checksPassed && !traceGate;
@@ -735,6 +738,26 @@ function verify() {
   run.uiChanged = passed && uiFiles.length > 0; // the rubric: craft may not be "n/a" on a UI change (even when the gate is off)
   run.uiFiles = run.uiChanged ? uiFiles : [];
   run.visualRequired = run.uiChanged && policy.visual;
+  // Evidence types (1.0.63): a done-contract criterion that needs browser or human evidence is not done on a passing check
+  // or a reviewer's word. A passing browser test that names it counts; otherwise a screenshot or a person closes it. An
+  // agent without a browser hands it to the other side in HANDOFF.md.
+  delete run.evidence; delete run.evidenceHandoff;
+  const needs = passed ? evidenceNeeds(run.doneContract, run.strictness) : [];
+  run.evidenceNeeded = needs;
+  if (needs.length && BROWSER_CHECK.test(run.check.cmd)) {
+    for (const n of needs.filter((x) => x.evidence === 'browser')) {
+      const files = testsNaming(n.id, changedTests);
+      if (files.length) (run.evidence ||= {})[n.id] = { how: 'browser-test', at: new Date().toISOString(), files: files.slice(0, 5) };
+    }
+  }
+  const browser = browserAvailability();
+  const evidenceOpen = evidenceMissing(run);
+  if (evidenceOpen.length && !browser.available) {
+    try {
+      const r = handOffChecks(evidenceOpen.map((n) => ({ key: `${run.id}/${n.id}`, evidence: n.evidence, text: `${n.criterion} — check: ${n.how}` })), { from: browser.side });
+      run.evidenceHandoff = { at: new Date().toISOString(), keys: evidenceOpen.map((n) => `${run.id}/${n.id}`), fresh: r.fresh };
+    } catch (e) { run.evidenceHandoffError = String(e.message || e).slice(0, 200); }
+  }
   const maxCycles = config.maxCycles ?? 3;
   const halted = !passed && run.cycles >= maxCycles;
   let autoRolledBack = false;
@@ -800,9 +823,9 @@ function verify() {
   saveRun(run);
 
   if (passed && run.backlogId) {
-    updateBacklogItem(run.backlogId, needJudge || run.visualRequired
-      ? { status: 'IN_PROGRESS', awaitingJudge: needJudge || undefined, awaitingVisual: run.visualRequired || undefined, cyclesUsed: run.cycles, visibleRun: run.id }
-      : { status: 'DONE', completedAt: new Date().toISOString(), result: 'VERIFIED', cyclesUsed: run.cycles, visibleRun: run.id, awaitingJudge: undefined, awaitingVisual: undefined });
+    updateBacklogItem(run.backlogId, needJudge || run.visualRequired || evidenceOpen.length
+      ? { status: 'IN_PROGRESS', awaitingJudge: needJudge || undefined, awaitingVisual: run.visualRequired || undefined, awaitingEvidence: evidenceOpen.length ? evidenceOpen.map((n) => n.id) : undefined, cyclesUsed: run.cycles, visibleRun: run.id }
+      : { status: 'DONE', completedAt: new Date().toISOString(), result: 'VERIFIED', cyclesUsed: run.cycles, visibleRun: run.id, awaitingJudge: undefined, awaitingVisual: undefined, awaitingEvidence: undefined });
   }
   if (halted && run.backlogId) updateBacklogItem(run.backlogId, { status: 'BLOCKED', blockedReason: `HALTED_HITL_REQUIRED after ${run.cycles} cycles: ${violations[0] || safety.blocking[0] || check.text.split('\n')[0]}` });
   const recordAuto = (config.memory || {}).autoLessons !== false && !String(run.id).startsWith('V-test');
@@ -826,7 +849,7 @@ function verify() {
       if (recordAuto && !passed) remember(`"${run.title}": editor run ${run.status} — ${(violations[0] || safety.blocking[0] || check.text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 200)}. Needs a human decision before retrying.`, FILES.autoLessons);
     } catch { /* memory is best effort */ }
   }
-  if (run.baseline.dir && ((passed && !needJudge && !run.visualRequired) || (halted && autoRolledBack)) && fs.existsSync(path.join(ROOT, run.baseline.dir))) {
+  if (run.baseline.dir && ((passed && !needJudge && !run.visualRequired && !evidenceOpen.length) || (halted && autoRolledBack)) && fs.existsSync(path.join(ROOT, run.baseline.dir))) {
     fs.rmSync(path.join(ROOT, run.baseline.dir), { recursive: true, force: true });
     if (halted && autoRolledBack) { run.baseline.rollbackAvailable = false; run.baseline.autoRolledBack = true; saveRun(run); }
   }
@@ -835,7 +858,7 @@ function verify() {
   if (run.status === 'FAILED') printRetryPrompts(run, diagnosis, check);
   if (shots) {
     if (!passed) console.log('\nScreenshot not attached: the check did not pass. Fix it, verify again, then attach the screenshot.');
-    else if (!run.visualRequired) console.log('\nScreenshot not needed: no UI file changed (or the visual gate is off), so nothing was attached.');
+    else if (!run.visualRequired && !evidenceOpen.some((n) => n.evidence === 'browser')) console.log('\nScreenshot not needed: no UI file changed (or the visual gate is off) and no done-contract criterion waits for a browser, so nothing was attached.');
     else { const r = attachEvidence(run, shots.files, shots.note); if (r.ok) afterVisual(run, r.how); else console.log(`\nScreenshot evidence refused (the verify result above still stands; nothing visual recorded):\n  - ${r.reasons.join('\n  - ')}`); }
   }
   process.exit(passed ? 0 : 1);
@@ -915,6 +938,10 @@ function judge() {
   const decision = decideJudge(verdict, { minScore, ui: Boolean(run.uiChanged), agent: key });
   if (contractCheck.unmet.length) { decision.reasons.push(`done contract not met: ${contractCheck.unmet.join(', ')}`); decision.approved = false; }
   if (contractCheck.items.length) verdict.contract = contractCheck.items; else delete verdict.contract;
+  // A reviewer's "met" is not browser or human evidence (1.0.63): such a criterion stays "not checked" until that evidence exists.
+  absorbHandoffChecks(run);
+  const unseen = contractCheck.items.filter((i) => i.met && evidenceMissing(run).some((n) => n.id === i.id));
+  for (const i of unseen) i.notChecked = evidenceMissing(run).find((n) => n.id === i.id).evidence === 'human' ? 'not looked at by a person' : 'not checked in a browser';
   run.reviews = { ...(run.reviews || {}), [key]: { at: new Date().toISOString(), ...verdict, approved: decision.approved, reasons: decision.reasons } };
   const blockedBy = Object.entries(run.reviews).filter(([, r]) => !r.approved).map(([a]) => a);
   run.status = blockedBy.length ? 'REVIEW_BLOCKED' : 'PASSED';
@@ -933,6 +960,7 @@ function judge() {
   console.log(blockedBy.length
     ? `\nREVIEW_BLOCKED: send the findings to the responsible lead, then run: node .harness/visible.mjs verify ${run.id} (and judge it again).`
     : judgeApproved(run) && visualPending(run) ? `\nJUDGE APPROVED, but the run is NOT DONE: the changed UI still needs a visual review. ${gateHow(run)}`
+    : judgeApproved(run) && evidencePending(run) ? `\nJUDGE APPROVED, but the run is NOT DONE.${unseen.length ? ` The reviewer says ${unseen.map((i) => i.id).join(', ')} ${unseen.length > 1 ? 'are' : 'is'} met, but that is not evidence from a browser or a person.` : ''}\n${evidenceLines(run, { plain: Boolean(run.plain) }).join('\n')}`
     : judgeApproved(run) ? '\nJUDGE APPROVED: the human reviews the diff and decides whether to commit.'
     : !run.reviews.reviewer ? '\nRecorded. The reviewer verdict is still needed: node .harness/visible.mjs judge ' + run.id + ' --agent reviewer --file <report>'
     : `\nRecorded. Still needed (strictness strict, big change): the review lens${lensesPending(run).length > 1 ? 'es' : ''} ${lensesPending(run).join(', ')} (node .harness/visible.mjs judge ${run.id} --prompt --lens <name>, then judge ${run.id} --lens <name> --file <report>).`);
@@ -958,16 +986,51 @@ function judgePrompt(run, { agent = 'reviewer', lens = '' } = {}) {
 
 /** A run is DONE once the judge (when required) approved and the visual gate (when UI changed) is open: close the backlog item and drop the baseline copy. */
 function completeIfReviewed(run) {
+  absorbHandoffChecks(run);
   if (!reviewComplete(run)) return false;
-  if (run.backlogId) updateBacklogItem(run.backlogId, { status: 'DONE', completedAt: new Date().toISOString(), result: run.reviewRequired ? 'VERIFIED+JUDGED' : 'VERIFIED', awaitingJudge: undefined, awaitingVisual: undefined, blockedReason: undefined });
+  if (run.backlogId) updateBacklogItem(run.backlogId, { status: 'DONE', completedAt: new Date().toISOString(), result: run.reviewRequired ? 'VERIFIED+JUDGED' : 'VERIFIED', awaitingJudge: undefined, awaitingVisual: undefined, awaitingEvidence: undefined, blockedReason: undefined });
   if (run.baseline?.dir && fs.existsSync(path.join(ROOT, run.baseline.dir))) fs.rmSync(path.join(ROOT, run.baseline.dir), { recursive: true, force: true });
   return true;
+}
+
+/** Checks of this run that the other side marked done in HANDOFF.md (plan.mjs checked) count as its evidence. Returns the ids added. */
+function absorbHandoffChecks(run) {
+  if (!evidencePending(run)) return [];
+  let done = [];
+  try { done = doneChecksFor(run.id); } catch { return []; }
+  const added = [];
+  for (const d of done) {
+    if (!(run.evidenceNeeded || []).some((n) => n.id === d.id) || run.evidence?.[d.id]?.how === 'human') continue;
+    (run.evidence ||= {})[d.id] = { how: d.way === 'human' ? 'handoff-human' : 'handoff-screenshot', at: d.at, ...(d.by ? { by: d.by } : {}) };
+    added.push(d.id);
+  }
+  if (added.length) saveRun(run);
+  return added;
+}
+
+/** --criteria C2,C3 (or all that apply): which evidence needs a screenshot or a person's yes closes. */
+function evidenceTargets(run, way) {
+  const open = evidenceMissing(run).filter((n) => way === 'human' || n.evidence === 'browser');
+  if (!given('--criteria')) return open.map((n) => n.id);
+  const want = String(flag('--criteria') || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const bad = want.filter((id) => !(run.evidenceNeeded || []).some((n) => n.id === id));
+  if (bad.length) die(`--criteria ${bad.join(', ')}: not a criterion of run ${run.id} that needs browser or human evidence (${(run.evidenceNeeded || []).map((n) => `${n.id} ${n.evidence}`).join(', ') || 'none'}).`);
+  const human = want.filter((id) => way !== 'human' && run.evidenceNeeded.find((n) => n.id === id).evidence === 'human');
+  if (human.length) die(`${human.join(', ')} need${human.length > 1 ? '' : 's'} a person, not a screenshot: node .harness/visible.mjs visual confirm ${run.id} --by "<name>" --criteria ${human.join(',')}`);
+  return want;
+}
+
+function recordEvidence(run, ids, record) {
+  for (const id of ids) (run.evidence ||= {})[id] = { ...record };
+  let closed = [];
+  try { closed = closeHandoffChecks(run.id, ids, { way: record.how === 'human' ? 'human' : 'screenshot', by: record.by || '', note: record.note || '' }); } catch { closed = []; }
+  return closed;
 }
 
 function loadVisualRun() {
   const run = loadRun(positional[0]);
   if (run.status !== 'PASSED') die(`Run ${run.id} is ${run.status}; a visual review applies to a run the controller verified (PASSED).`);
-  if (!run.visualRequired) die(`Run ${run.id} changed no UI files (or the visual gate is off: config.review.visual), so there is nothing to confirm.`);
+  if (!run.visualRequired && !run.evidenceNeeded?.length) die(`Run ${run.id} changed no UI files (or the visual gate is off: config.review.visual) and no done-contract criterion needs browser or human evidence, so there is nothing to confirm.`);
   return run;
 }
 
@@ -975,10 +1038,13 @@ function afterVisual(run, how) {
   saveRun(run);
   fs.writeFileSync(path.join(runDir(run.id), 'visual.md'), `${how}\n`);
   const done = completeIfReviewed(run);
-  if (!done && run.backlogId) updateBacklogItem(run.backlogId, { awaitingVisual: undefined });
+  const open = evidenceMissing(run);
+  if (!done && run.backlogId) updateBacklogItem(run.backlogId, { awaitingVisual: undefined, awaitingEvidence: open.length ? open.map((n) => n.id) : undefined });
   console.log(how);
+  if (run.evidenceNeeded?.length) console.log(`\n${evidenceLines(run, { plain: Boolean(run.plain) }).join('\n')}`);
+  const still = [run.reviewRequired && !judgeApproved(run) ? `the reviewer judge (node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>; pass the screenshots to the reviewer so it can score craft and states)` : '', open.length ? `evidence for ${open.map((n) => `${n.id} (${n.evidence === 'human' ? 'a person' : 'a browser'})`).join(', ')}` : ''].filter(Boolean);
   console.log(done ? '\nVISUAL REVIEW OK and nothing else is pending: the run is DONE. The human reviews the diff and decides whether to commit.'
-    : `\nVisual review recorded. Still needed before the run is DONE: ${run.reviewRequired && !judgeApproved(run) ? `the reviewer judge (node .harness/visible.mjs judge ${run.id} --agent reviewer --file <report>; pass the screenshots to the reviewer so it can score craft and states).` : 'nothing else.'}`);
+    : `\nVisual review recorded. Still needed before the run is DONE: ${still.length ? `${still.join('; and ')}.` : 'nothing else.'}`);
 }
 
 /** Visual gate: `visual attach|confirm|reject <run> …` (UI files changed, so a passing check is not enough). */
@@ -1005,7 +1071,9 @@ function attachEvidence(run, files, note) {
     return { file: path.relative(ROOT, to).split(path.sep).join('/'), type: c.r.type, bytes: c.r.bytes, sha256: c.r.sha256, ...(c.r.width ? { width: c.r.width, height: c.r.height } : {}) };
   });
   run.visual = { ok: true, how: 'screenshot', at: new Date().toISOString(), note: note.slice(0, 300), screenshots: kept };
-  return { ok: true, how: `VISUAL EVIDENCE attached to run ${run.id}: ${kept.length} screenshot(s) — "${note.slice(0, 120)}"\n${kept.map((k) => `  ${k.file} (${k.type}${k.width ? `, ${k.width}x${k.height}` : ''}, ${k.bytes} bytes)`).join('\n')}` };
+  const ids = run.evidenceNeeded?.length ? evidenceTargets(run, 'screenshot') : [];
+  const closed = ids.length ? recordEvidence(run, ids, { how: 'screenshot', at: run.visual.at, note: note.slice(0, 300) }) : [];
+  return { ok: true, how: `${ids.length ? `Browser evidence recorded for ${ids.join(', ')}${closed.length ? ` (closed in HANDOFF.md: ${closed.join(', ')})` : ''}.\n` : ''}VISUAL EVIDENCE attached to run ${run.id}: ${kept.length} screenshot(s) — "${note.slice(0, 120)}"\n${kept.map((k) => `  ${k.file} (${k.type}${k.width ? `, ${k.width}x${k.height}` : ''}, ${k.bytes} bytes)`).join('\n')}` };
 }
 
 /** Evidence path: attach screenshots of the changed UI (taken with the Playwright MCP, or by a person). */
@@ -1028,7 +1096,9 @@ async function visualConfirm() {
   if (!origin.ok) die(origin.reason);
   if (origin.needsPrompt && !(await askVisualConfirm(run.id, run.title))) die('Visual review confirmation cancelled (human did not confirm).');
   run.visual = { ok: true, how: 'human', confirmMethod: origin.how, at: new Date().toISOString(), by: by.slice(0, 80), note: String(flag('--note') || '').replace(/\s+/g, ' ').trim().slice(0, 300) };
-  afterVisual(run, `VISUAL REVIEW CONFIRMED by ${run.visual.by} for run ${run.id}${run.visual.note ? ` — "${run.visual.note}"` : ''}.`);
+  const ids = run.evidenceNeeded?.length ? evidenceTargets(run, 'human') : [];
+  if (ids.length) recordEvidence(run, ids, { how: 'human', at: run.visual.at, by: run.visual.by, note: run.visual.note });
+  afterVisual(run, `${ids.length ? `A person's yes recorded for ${ids.join(', ')}.\n` : ''}VISUAL REVIEW CONFIRMED by ${run.visual.by} for run ${run.id}${run.visual.note ? ` — "${run.visual.note}"` : ''}.`);
 }
 
 /** Visual gate, rejection: the UI is not good enough. Same road as a judge block: the item is BLOCKED, fix, then verify again. */
@@ -1036,7 +1106,7 @@ function visualReject() {
   const run = loadVisualRun();
   const reason = String(flag('--reason') || '').replace(/\s+/g, ' ').trim();
   if (reason.length < 10) die(`Say what is wrong: node .harness/visible.mjs visual reject ${run.id} --reason "<what looks wrong or is missing>" (at least 10 characters).`);
-  run.status = 'REVIEW_BLOCKED'; delete run.visual;
+  run.status = 'REVIEW_BLOCKED'; delete run.visual; delete run.evidence;
   run.visualRejected = { at: new Date().toISOString(), reason: reason.slice(0, 400) };
   saveRun(run);
   fs.writeFileSync(path.join(runDir(run.id), 'visual.md'), `VISUAL REVIEW REJECTED for run ${run.id}: ${reason}\n`);
@@ -1157,7 +1227,8 @@ function status() {
         : r.lastVerify.patchSafety?.blocking?.length ? '  [PATCH_SAFETY]' : '')
       : '';
     const job = r.pendingJobId ? `  [headless: ${r.pendingJobId}]` : '';
-    const awaiting = `${r.status === 'PASSED' && r.reviewRequired && !judgeApproved(r) ? '  [AWAITING JUDGE]' : ''}${r.status === 'PASSED' && visualPending(r) ? '  [AWAITING VISUAL REVIEW]' : ''}`;
+    if (r.status === 'PASSED' && evidencePending(r) && absorbHandoffChecks(r).length) completeIfReviewed(r);
+    const awaiting = `${r.status === 'PASSED' && r.reviewRequired && !judgeApproved(r) ? '  [AWAITING JUDGE]' : ''}${r.status === 'PASSED' && visualPending(r) ? '  [AWAITING VISUAL REVIEW]' : ''}${r.status === 'PASSED' && evidencePending(r) ? `  [AWAITING ${r.evidenceHandoff ? 'LOCAL ' : ''}EVIDENCE: ${evidenceMissing(r).map((n) => `${n.id} ${n.evidence}`).join(', ')}]` : ''}`;
     console.log(`${r.id}  ${r.status.padEnd(22)} ${r.title}${r.backlogId ? `  [${r.backlogId}]` : ''}${ed}${diag}${job}${awaiting}`);
   }
 }

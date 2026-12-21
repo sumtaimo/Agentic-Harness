@@ -8417,6 +8417,126 @@ await test('1.0.62 Codex guard: apply_patch paths are checked (Add, Update, Dele
   fs.rmSync(d, { recursive: true, force: true });
 });
 
+await test('1.0.63 evidence types: a done-contract criterion may say it needs "test", "browser" or "human" evidence; old contracts are unchanged; strict reads "look" as human; where a browser is', async () => {
+  const C = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'contract.mjs')).href);
+  const c = C.parseContract({ criteria: [
+    { criterion: 'sum adds', check: 'test', how: 'test/a.test.js adds' },
+    { criterion: 'the hero fades in', check: 'look', how: 'open / at desktop width', evidence: 'browser' },
+    { criterion: 'the colours feel calm', check: 'look', how: 'open / and look', evidence: 'Person' },
+    { criterion: 'the footer reads well', check: 'look', how: 'open / and read it' }] });
+  assert(c.criteria[0].evidence === undefined && c.criteria[1].evidence === 'browser' && c.criteria[2].evidence === 'human' && c.criteria[3].evidence === undefined, JSON.stringify(c.criteria));
+  assert(c.warnings.some((w) => /C4 is checked by "look" but names no evidence/.test(w)), c.warnings.join(' | '));
+  let bad = ''; try { C.parseContract({ criteria: [{ criterion: 'x', check: 'look', how: 'open it', evidence: 'vibes' }] }); } catch (e) { bad = e.message; }
+  assert(/"evidence" must be one of test, browser, human/.test(bad), bad);
+  assert(C.evidenceNeeds(c, 'standard').map((n) => `${n.id}:${n.evidence}`).join() === 'C2:browser,C3:human', 'standard: only what the contract names');
+  assert(C.evidenceNeeds(c, 'strict').map((n) => `${n.id}:${n.evidence}`).join() === 'C2:browser,C3:human,C4:human', 'strict: a look with no evidence needs a person');
+  assert(C.evidenceNeeds(c, 'light').length === 0, 'light has no contract');
+  assert(C.evidenceNeeds(C.parseContract({ criteria: [{ criterion: 'x', check: 'look', how: 'open it' }] }), 'standard').length === 0, 'an old contract needs nothing new');
+  assert(C.evidenceMet({ evidence: 'browser' }, { how: 'screenshot' }) && !C.evidenceMet({ evidence: 'human' }, { how: 'screenshot' }) && C.evidenceMet({ evidence: 'browser' }, { how: 'human' }) && !C.evidenceMet({ evidence: 'browser' }, {}), 'what counts');
+  const B = (e) => C.browserAvailability({ HARNESS_SIDE: '', CLAUDE_CODE_REMOTE: '', CODESPACES: '', GITPOD_WORKSPACE_ID: '', CLOUD_SHELL: '', GITHUB_ACTIONS: '', ...e });
+  assert(B({}).available && !B({ CLAUDE_CODE_REMOTE: 'true' }).available && !B({ HARNESS_SIDE: 'cloud' }).available && B({ CLAUDE_CODE_REMOTE: 'true', HARNESS_BROWSER: 'yes' }).available && !B({ HARNESS_BROWSER: 'no' }).available, 'browser availability');
+  assert(/"evidence" \(optional\)/.test(C.contractPrompt({ id: 'V-x', goal: 'g' })) && /counts as "human"/.test(C.contractPrompt({ id: 'V-x', goal: 'g' }, { strictness: 'strict' })), 'the reviewer is asked for it');
+  assert(/C2, C3 need evidence from a browser or a person/.test(C.contractForLead(c)) && /evidence: browser/.test(C.contractForLead(c)), 'leads are told not to call it seen');
+});
+
+await test('1.0.63 cloud agent without a browser: browser and human criteria stay "not checked", the judge\'s "met" is not enough, HANDOFF.md lists them, the local side checks them, and the run is DONE once the results come back', () => {
+  const d = sandbox(); setCfg(d, { review: { required: true, visual: true } });
+  const cloud = { HARNESS_SIDE: 'cloud', HARNESS_BROWSER: '', HARNESS_HOST: 'cloud-box', CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '' };
+  const local = { HARNESS_SIDE: 'local', HARNESS_BROWSER: '', HARNESS_HOST: 'laptop', CLAUDECODE: '', CLAUDE_CODE_ENTRYPOINT: '' };
+  const V = (e, ...a) => node(d, ['.harness/visible.mjs', ...a], e);
+  node(d, ['.harness/backlog.mjs', 'add', 'Hero fade', '--goal', 'Fade the hero in', '--files', 'src/', '--check', PASS, '--status', 'READY']);
+  const id = runIdOf(V(cloud, 'brief', '--next'));
+  const contract = { criteria: [
+    { criterion: 'fade helper returns css', check: 'command', how: 'node -e check' },
+    { criterion: 'the hero fades in on load', check: 'look', how: 'open / at desktop width', evidence: 'browser' },
+    { criterion: 'the fade feels calm', check: 'look', how: 'open / and watch it', evidence: 'human' }] };
+  assert(V(cloud, 'contract', id, JSON.stringify(contract)).status === 0, 'contract');
+  assert(V(cloud, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'fade', files: ['src/fade.js'] }])).status === 0, 'assigned');
+  agentsWrite(d, [['src/fade.js', 'export const fade = () => "opacity: 1";\n']]);
+  const v = V(cloud, 'verify', id);
+  const r = runJson(d, id);
+  assert(v.status === 0 && r.status === 'PASSED' && /2 of 2 not checked yet, so the run is NOT DONE/.test(v.stdout) && /✖ C2 the hero fades in on load — not checked in a browser/.test(v.stdout) && /✖ C3 the fade feels calm — not looked at by a person/.test(v.stdout) && /added to \.harness\/memory\/HANDOFF\.md for the local agent/.test(v.stdout), v.stdout);
+  const ho = read(d, '.harness/memory/HANDOFF.md');
+  assert(/## Waiting for a browser or a person/.test(ho) && ho.includes(`- [ ] ${id}/C2 (browser) the hero fades in on load`) && ho.includes(`- [ ] ${id}/C3 (human) the fade feels calm`), ho);
+  const item = () => json(path.join(d, '.harness', 'backlog.json')).tasks.find((t) => t.title === 'Hero fade');
+  assert(item().status === 'IN_PROGRESS' && item().awaitingEvidence.join() === 'C2,C3', JSON.stringify(item()));
+  const verdict = JSON.stringify({ verdict: 'APPROVE', scores: { correctness: 5, acceptance: 5, tests: 5, rootCause: 5, safety: 5, intentFit: 5, states: 4, craft: 'n/a' }, doneVsGood: { intent: 'a hero that fades in calmly on load', weak: ['no reduced-motion fallback was asked for or built'] }, findings: [],
+    contract: [{ id: 'C1', met: true, evidence: 'the command printed opacity' }, { id: 'C2', met: true, evidence: 'the code sets opacity on load' }, { id: 'C3', met: true, evidence: 'the timing is 600ms, calm' }] });
+  const j = V(cloud, 'judge', id, '--agent', 'reviewer', '--verdict', verdict);
+  assert(j.status === 0 && /JUDGE APPROVED, but the run is NOT DONE\. The reviewer says C2, C3 are met, but that is not evidence from a browser or a person/.test(j.stdout) && /\? C2 — the code sets opacity on load \(reviewer says met; not checked in a browser\)/.test(j.stdout), j.stdout);
+  assert(item().status === 'IN_PROGRESS', 'not DONE on the judge\'s word');
+  assert(/\[AWAITING LOCAL EVIDENCE: C2 browser, C3 human\]/.test(V(cloud, 'status').stdout), 'status');
+  const stop = spawnSync(process.execPath, ['.harness/hook-stop.mjs'], { cwd: d, env: { ...env, ...cloud, HARNESS_ROOT: d }, encoding: 'utf8', input: '{}' });
+  assert(stop.status === 0, 'handed off: the cloud agent may stop: ' + stop.stderr);
+  // the local side (another machine): picks up, sees the checks, checks them
+  const P = (...a) => node(d, ['.harness/plan.mjs', ...a], local);
+  const pick = P('pickup');
+  assert(/Waiting for a browser or a person/.test(pick.stdout) && !/<!-- check/.test(pick.stdout), pick.stdout);
+  const png = path.join(d, 'after.png'); fs.writeFileSync(png, makePng(400, 300));
+  const shotHuman = P('checked', `${id}/C3`, '--screenshot', png, '--note', 'desktop width, fade runs once');
+  assert(shotHuman.status === 1 && /needs a person: a screenshot is not enough/.test(shotHuman.stderr), shotHuman.stderr);
+  assert(P('checked', `${id}/C2`, '--screenshot', png, '--note', 'x').status === 1, 'a note of at least 10 characters');
+  const ok2 = P('checked', `${id}/C2`, '--screenshot', png, '--note', 'desktop width, the hero fades in once');
+  assert(ok2.status === 0 && /Checked .*\/C2: seen in a browser/.test(ok2.stdout), ok2.stdout + ok2.stderr);
+  const ok3 = P('checked', `${id}/C3`, '--by', 'Dara', '--note', 'watched it twice, calm');
+  assert(ok3.status === 0 && /Dara looked and said yes/.test(ok3.stdout), ok3.stdout + ok3.stderr);
+  const asAI = node(d, ['.harness/plan.mjs', 'checked', `${id}/C3`, '--by', 'Dara'], { ...local, CLAUDECODE: '1' });
+  assert(asAI.status === 1 && /APPROVAL REFUSED/.test(asAI.stderr), 'an AI in Claude Code cannot say a person looked: ' + asAI.stderr);
+  const ho2 = read(d, '.harness/memory/HANDOFF.md');
+  assert(ho2.includes(`- [x] ${id}/C2 (browser)`) && ho2.includes(`- [x] ${id}/C3 (human)`) && /a person \(Dara\) said yes/.test(ho2), ho2);
+  // back on the cloud side: the results count as evidence, and the run is DONE
+  const st = V(cloud, 'status');
+  assert(!/AWAITING/.test(st.stdout.split('\n').find((l) => l.startsWith(id)) || ''), st.stdout);
+  assert(runJson(d, id).evidence.C2.how === 'handoff-screenshot' && runJson(d, id).evidence.C3.how === 'handoff-human' && item().status === 'DONE', JSON.stringify(runJson(d, id).evidence) + JSON.stringify(item()));
+});
+
+await test('1.0.63 local agent with a browser: nothing is handed off; a screenshot closes a "browser" criterion, only a person closes a "human" one; a passing browser test that names the id counts; re-verify asks again', () => {
+  const d = sandbox(); setCfg(d, { review: { required: false, visual: false } });
+  const local = { HARNESS_SIDE: 'local', HARNESS_BROWSER: '', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: '', ANTIGRAVITY_AGENT: '' };
+  const V = (...a) => node(d, ['.harness/visible.mjs', ...a], local);
+  const id = runIdOf(V('brief', '--goal', 'fade the hero', '--files', 'src/fade.js,tests/e2e/fade.spec.js', '--check', 'node -e "process.exit(0)" # playwright'));
+  assert(V('contract', id, JSON.stringify({ criteria: [
+    { criterion: 'the hero fades in', check: 'look', how: 'open /', evidence: 'browser' },
+    { criterion: 'the button turns blue on hover', check: 'test', how: 'tests/e2e/fade.spec.js', evidence: 'browser' },
+    { criterion: 'the fade feels calm', check: 'look', how: 'watch it', evidence: 'human' }] })).status === 0, 'contract');
+  assert(V('assign', id, deleg([{ lead: 'lead-dev', goal: 'fade', files: ['src/fade.js'] }, { lead: 'lead-qa', goal: 'e2e', files: ['tests/e2e/fade.spec.js'] }])).status === 0, 'assigned');
+  agentsWrite(d, [['src/fade.js', 'export const fade = 1;\n'], ['tests/e2e/fade.spec.js', "test('C2 the button turns blue on hover', () => {});\n"]]);
+  const v = V('verify', id);
+  assert(v.status === 0 && /✓ C2 the button turns blue on hover — a passing browser test names it/.test(v.stdout) && /✖ C1 the hero fades in — not checked in a browser/.test(v.stdout) && /visual attach .* --criteria C1/.test(v.stdout) && !/HANDOFF/.test(v.stdout), v.stdout);
+  assert(!fs.existsSync(path.join(d, '.harness', 'memory', 'HANDOFF.md')), 'nothing handed off where a browser is');
+  const png = path.join(d, 'after.png'); fs.writeFileSync(png, makePng(400, 300));
+  const wrong = V('visual', 'attach', id, '--screenshot', png, '--note', 'desktop width, after the change', '--criteria', 'C3');
+  assert(wrong.status === 1 && /C3 needs a person, not a screenshot/.test(wrong.stderr), wrong.stderr);
+  const a = V('visual', 'attach', id, '--screenshot', png, '--note', 'desktop width, the hero fades in');
+  assert(a.status === 0 && /Browser evidence recorded for C1/.test(a.stdout) && /Still needed before the run is DONE: .*evidence for C3 \(a person\)/.test(a.stdout), a.stdout + a.stderr);
+  fs.mkdirSync(path.join(d, '.claude'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, '.claude', 'settings.json'), path.join(d, '.claude', 'settings.json'));
+  const c = V('visual', 'confirm', id, '--by', 'Sokha (PO)', '--note', 'watched the fade, calm');
+  assert(c.status === 0 && /A person's yes recorded for C3/.test(c.stdout) && /3 of 3|all checked/.test(c.stdout) && runJson(d, id).evidence.C3.how === 'human', c.stdout + c.stderr);
+  const verdict = JSON.stringify({ verdict: 'APPROVE', scores: { correctness: 5, acceptance: 5, tests: 5, rootCause: 5, safety: 5, intentFit: 5, states: 4, craft: 4 }, doneVsGood: { intent: 'a hero that fades in calmly on load', weak: ['no reduced-motion fallback was asked for or built'] }, findings: [],
+    contract: ['C1', 'C2', 'C3'].map((x) => ({ id: x, met: true, evidence: 'seen in the screenshot and the e2e test' })) });
+  const j = V('judge', id, '--agent', 'reviewer', '--verdict', verdict);
+  assert(j.status === 0 && /JUDGE APPROVED: the human reviews the diff/.test(j.stdout) && !/\(reviewer says met;/.test(j.stdout), j.stdout);
+  // a new run after a change: the old screenshot and yes do not carry over
+  const d2 = d; const id3 = runIdOf(node(d2, ['.harness/visible.mjs', 'brief', '--goal', 'fade again', '--files', 'src/fade.js', '--check', PASS], local));
+  assert(node(d2, ['.harness/visible.mjs', 'contract', id3, JSON.stringify({ criteria: [{ criterion: 'the hero fades in', check: 'look', how: 'open /', evidence: 'browser' }, { criterion: 'helper runs', check: 'command', how: 'node -e 1' }] })], local).status === 0, 'contract 3');
+  assert(node(d2, ['.harness/visible.mjs', 'assign', id3, deleg([{ lead: 'lead-dev', goal: 'fade', files: ['src/fade.js'] }])], local).status === 0, 'assigned 3');
+  agentsWrite(d2, [['src/fade.js', 'export const fade = 2;\n']]);
+  assert(node(d2, ['.harness/visible.mjs', 'verify', id3], local).status === 0, 'verify 3');
+  assert(node(d2, ['.harness/visible.mjs', 'visual', 'reject', id3, '--reason', 'the fade starts after the text, not with it'], local).status === 1, 'rejected');
+  agentsWrite(d2, [['src/fade.js', 'export const fade = 3;\n']]);
+  const again = node(d2, ['.harness/visible.mjs', 'verify', id3], local);
+  assert(again.status === 0 && /✖ C1 the hero fades in — not checked in a browser/.test(again.stdout) && !runJson(d2, id3).evidence, 'after a fix the browser check is asked again: ' + again.stdout);
+  // strict: a "look" with no evidence needs a person
+  const s = sandbox(); setCfg(s, { strictness: 'strict', review: { required: false, visual: false } });
+  const id2 = runIdOf(node(s, ['.harness/visible.mjs', 'brief', '--goal', 'tidy footer', '--files', 'src/f.js,test/f.test.js', '--check', PASS], local));
+  assert(node(s, ['.harness/visible.mjs', 'contract', id2, JSON.stringify({ criteria: [{ criterion: 'footer helper exists', check: 'test', how: 'test/f.test.js' }, { criterion: 'the footer reads well', check: 'look', how: 'open /' }] })], local).status === 0, 'strict contract');
+  assert(node(s, ['.harness/visible.mjs', 'assign', id2, deleg([{ lead: 'lead-dev', goal: 'f', files: ['src/f.js'] }, { lead: 'lead-qa', goal: 't', files: ['test/f.test.js'] }])], local).status === 0, 'assigned');
+  agentsWrite(s, [['src/f.js', 'export const f = 1;\n'], ['test/f.test.js', "test('C1 footer helper exists', () => {});\n"]]);
+  const v2 = node(s, ['.harness/visible.mjs', 'verify', id2], local);
+  assert(v2.status === 0 && /✖ C2 the footer reads well — not looked at by a person/.test(v2.stdout), v2.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

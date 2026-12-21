@@ -1,6 +1,6 @@
 {
   "name": "agentic-harness",
-  "version": "1.0.62",
+  "version": "1.0.63",
   "private": true,
   "description": "Zero-dependency agentic workflow harness template (no packages to install)",
   "engines": {

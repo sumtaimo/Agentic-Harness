@@ -21,6 +21,9 @@
  *                                                  hand a step to the harness backlog (READY) so autopilot runs it
  *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
  *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
+ *   node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"
+ *                                                  a check HANDOFF.md waits on, seen in a real browser (done-contract evidence)
+ *   node .harness/plan.mjs checked <run>/<id> --by "<name>" [--note "…"]   a person looked and said yes (their own terminal)
  *   node .harness/plan.mjs hook                    (Claude Code UserPromptSubmit hook) reminds the AI of the current step
  *   node .harness/plan.mjs hook --agy              (Antigravity PreInvocation hook) the same reminder, once per new user message
  *   node .harness/plan.mjs simple prompt "<goal in plain words>"   simple mode: print the analyst's prompt (read-only agent)
@@ -66,7 +69,7 @@ plainUserFileErrors();
 const P = await import('./lib/plan.mjs');
 
 const rest = argv.slice(cmd === argv[0] ? 1 : 0);
-const VALUE_FLAGS = ['--after', '--how', '--next', '--note', '--from', '--to', '--files', '--check', '--role'];
+const VALUE_FLAGS = ['--after', '--how', '--next', '--note', '--from', '--to', '--files', '--check', '--role', '--screenshot', '--by'];
 const has = (f) => rest.includes(f);
 const val = (f) => { const i = rest.indexOf(f); return i > -1 && rest[i + 1] !== undefined && !rest[i + 1].startsWith('--') ? rest[i + 1] : undefined; };
 const positional = (() => { const out = []; for (let i = 0; i < rest.length; i++) { if (rest[i].startsWith('--')) { if (VALUE_FLAGS.includes(rest[i])) i++; continue; } out.push(rest[i]); } return out; })();
@@ -180,8 +183,34 @@ try {
     case 'pickup': {
       const r = P.pickupHandoff();
       for (const w of r.warnings) console.log(`! ${w}`);
-      console.log(r.text.replace(/<!-- harness-handoff .*? -->\n?/, '').trimEnd());
+      console.log(r.text.replace(/<!-- harness-handoff .*? -->\n?/, '').replace(/<!-- harness-checks-(start|end) -->\n?/g, '').replace(/ <!-- check \{.*?\} -->/g, '').trimEnd());
       if (!r.warnings.length) console.log(`\n(picked up${r.meta.pickedUpBy ? ` by the ${r.meta.pickedUpBy} agent` : ''}; the next session will not be reminded)`);
+      break;
+    }
+    case 'checked': {
+      const key = positional[0];
+      const usage = 'Usage: node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"   (seen in a browser)\n   or: node .harness/plan.mjs checked <run>/<id> --by "<name>" [--note "<what they checked>"]   (a person looked; in their own terminal)';
+      if (!key || !key.includes('/')) throw Object.assign(new Error(usage), { code: 'HARNESS_PLAN' });
+      const note = String(val('--note') || '').replace(/\s+/g, ' ').trim();
+      const by = String(val('--by') || '').replace(/\s+/g, ' ').trim();
+      const shot = val('--screenshot');
+      const G = await import('./lib/guard.mjs');
+      const { ROOT } = await import('./lib/common.mjs');
+      if (by) {
+        if (by.length < 2) throw Object.assign(new Error(usage), { code: 'HARNESS_PLAN' });
+        const origin = G.checkHumanApprovalOrigin({ root: ROOT, actionRule: 'Bash(node .harness/plan.mjs checked:*)', commandHint: `node .harness/plan.mjs checked ${key} --by "<their name>" --note "<what they checked>"` });
+        if (!origin.ok) throw Object.assign(new Error(origin.reason), { code: 'HARNESS_PLAN' });
+        const it = P.markHandoffCheck(key, { way: 'human', by, note });
+        console.log(`Checked ${it.key}: ${by} looked and said yes. Commit and push .harness/memory/HANDOFF.md so the other side sees it.`);
+        break;
+      }
+      if (!shot || note.length < 10) throw Object.assign(new Error(usage), { code: 'HARNESS_PLAN' });
+      const item = P.parseHandoffChecks(P.readHandoff()?.text || '').find((i) => i.key.toLowerCase() === key.toLowerCase());
+      const since = Date.parse(item?.meta?.added || '') || 0;
+      const ev = G.checkVisualEvidence((await import('node:path')).resolve(shot), { since });
+      if (!ev.ok) throw Object.assign(new Error(`Screenshot refused (nothing recorded): ${ev.reason}`), { code: 'HARNESS_PLAN' });
+      const it = P.markHandoffCheck(key, { way: 'screenshot', note, sha256: ev.sha256 });
+      console.log(`Checked ${it.key}: seen in a browser ("${note.slice(0, 120)}"). Commit and push .harness/memory/HANDOFF.md so the other side sees it.`);
       break;
     }
     default: console.error(`Unknown command "${cmd}". See: node .harness/plan.mjs --help`); process.exit(1);

@@ -28,7 +28,8 @@ you: do that task as the role it gives, follow its skill and interface contract,
   the neighbouring code first; make the smallest safe change.
 - **Bug fixes.** Investigate read-only first and write `Symptom / Root Cause / Blast Radius`; fix the cause. No hardcoded
   returns, test hacks, disabled validation, weakened or skipped tests, or swallowed errors.
-- **Done means checked.** Never say PASSED unless the controller's real check passed. Think beyond the visible UI:
+- **Done means checked.** Never say PASSED unless the controller's real check passed. Never call a page seen or working
+  unless you opened it in a real browser: say "not checked in a browser" (§4, 1b). Think beyond the visible UI:
   validation, loading/empty/error states, reload, permissions, related modules, regressions.
 - **Ask only real decisions.** Find technical facts yourself; ask the owner about business rules and scope, and before
   anything risky or hard to undo (deleting, pushing, global installs, `config.json`, `charter.md`).

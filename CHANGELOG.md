@@ -10,6 +10,36 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.63 — 2026-12-21
+
+- **Evidence types in the done contract.** Each criterion may now say what its "met" must rest on: `"evidence": "test"`
+  (an automatic test names it, traced like a criterion checked by "test"), `"browser"` (seen on a real page: a screenshot
+  taken after the change, a passing browser test that names its id, or a person) or `"human"` (a person looked and said
+  yes). The reviewer's contract prompt asks for it, and leads are told never to call such a criterion seen or working
+  unless they opened the page in a real browser.
+- **A passing check or the reviewer's word no longer closes a browser or human criterion.** `verify` lists each one as
+  "not checked in a browser" or "not looked at by a person", the judge's "met" shows as `?`, and the run is not DONE
+  (the backlog item stays IN_PROGRESS with `awaitingEvidence`) until `visual attach <run> --screenshot <png> --note "…"
+  [--criteria C2]` or a person's `visual confirm <run> --by "<name>"` gives the evidence. A screenshot never closes a
+  "human" criterion.
+- **Cloud agents hand these checks to the local side.** The harness treats a cloud agent (Claude Code on the web,
+  Codespaces, Gitpod, Cloud Shell, GitHub Actions, or `HARNESS_SIDE=cloud`) as having no browser; `HARNESS_BROWSER=yes|no`
+  overrides the guess. There, `verify` adds the open checks to a "Waiting for a browser or a person" list in
+  `.harness/memory/HANDOFF.md`, and the Stop hook lets the agent stop. The local agent sees the list at session start and
+  at `plan.mjs pickup`, opens the page, and runs `node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "…"`
+  (a person: `--by "<name>"`, in their own terminal; an AI in Claude Code is refused). Once the results are pulled back,
+  the run counts them and becomes DONE. The list survives later handoffs while an item is open.
+- **Old contracts are unchanged.** A criterion without evidence works as before; saving one checked by "look" without
+  evidence prints a hint. Under `strictness: strict`, a "look" criterion without evidence needs a person (in the strict
+  summary). Light has no done contract, so nothing changes there. No config, permission or hook change.
+- Who is affected: runs with a done contract (standard and strict). Motion Builder's case: cloud threads that reported
+  motion work done without a browser now leave it on the local agent's list instead.
+
+**សង្ខេបជាភាសាខ្មែរ:** done contract ឥឡូវអាចប្រាប់ថាលក្ខខណ្ឌនីមួយៗត្រូវការភស្តុតាងប្រភេទណា: test, browser ឬ human (មនុស្សមើល)។
+Check ជាប់ ឬ reviewer និយាយថា "met" មិនគ្រប់គ្រាន់ទេ សម្រាប់ browser និង human: ត្រូវមាន screenshot ឬមនុស្សយល់ព្រម ទើប run DONE។
+Agent លើ cloud (គ្មាន browser) សរសេរថា "not checked in a browser" ហើយ verify ដាក់វាក្នុង HANDOFF.md ឱ្យ agent នៅម៉ាស៊ីនអ្នក
+ពិនិត្យ ដោយ `plan.mjs checked`។ Contract ចាស់មិនប្តូរទេ។
+
 ## 1.0.62 — 2026-12-21
 
 - **The harness guard for Codex.** A new install now writes `.codex/hooks.json`: Codex starts each session with the
