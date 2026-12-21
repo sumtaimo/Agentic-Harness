@@ -663,7 +663,8 @@ else {
     const preExpectedAgents = preTeam ? expectedAgentFiles(preTeam, preRoles, preConfig || {}) : {};
     const preExpectedPostCfg = preTeam ? expectedAgentFiles(preTeam, preRoles, postConfig || {}) : {};
     const postExpectedAgents = postTeam ? expectedAgentFiles(postTeam, postRoles, postConfig || {}) : {};
-    const walk = (dir, rel = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name), path.join(rel, e.name)) : [path.join(rel, e.name)]));
+    // Never recurse into or copy local .claude/worktrees/ or .claude/skills/ when installing from a template checkout.
+    const walk = (dir, rel = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (!rel && (e.name === 'worktrees' || e.name === 'skills') ? [] : (e.isDirectory() ? walk(path.join(dir, e.name), path.join(rel, e.name)) : [path.join(rel, e.name)])));
     for (const rel of walk(srcClaude).filter((f) => f !== 'settings.json' && !f.startsWith('settings.local') && !/^skills[\\/]/.test(f))) {
       const d = path.join(target, '.claude', rel);
       const s = path.join(srcClaude, rel);
