@@ -340,6 +340,12 @@ else ok('memory/profile.md is filled in');
   }
 }
 if (!fs.existsSync(FILES.lessons)) note('memory/lessons.md is missing');
+try { // rule lint (1.0.66): taught rules that repeat or contradict each other or me.md, or name a gone file
+  const { lintRules } = await import('./lib/rule-lint.mjs');
+  const issues = lintRules();
+  if (issues.length) warn(`${issues.length} thing(s) to check in the rules you taught (lessons.md): ${issues[0].text.slice(0, 160)}${issues.length > 1 ? ' …' : ''} See: node .harness/memory.mjs lint`);
+  else if (listLessons().length) ok('the rules you taught agree with each other and with your me.md');
+} catch { /* never a reason for doctor to fail */ }
 try { // context budget (1.0.65): what an AI reads at session start (the session-start note is not counted here)
   const { startupBudget } = await import('./lib/context-budget.mjs');
   const b = startupBudget();

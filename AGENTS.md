@@ -52,7 +52,8 @@ you: do that task as the role it gives, follow its skill and interface contract,
 ## Memory (§2)
 `node .harness/memory.mjs remember "<rule>"` when the user corrects you or states a preference (then say "I'll remember:
 …"; add `--when "ui,motion"` for a rule that holds in one area only); `node .harness/memory.mjs learn "<pitfall>"` for a
-local technical lesson; `promote L2`, `forget L3`, `forget-auto L2`; `budget` shows how much an AI reads at session start.
+local technical lesson; `promote L2`, `forget L3`, `forget-auto L2`; `lint` finds rules that disagree; `budget` shows
+how much an AI reads at session start.
 Memory is plain Markdown that every AI re-reads; it never trains a model.
 
 ## PLAN, ROADMAP, HANDOFF (§2b)

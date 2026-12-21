@@ -8615,6 +8615,31 @@ await test('1.0.65 context budget: rules can be scoped (--when) and reach only m
   assert(node(d, ['.harness/memory.mjs', 'scope', 'L1', 'x'], { HARNESS_WORKER: '1' }).status === 2, 'workers cannot change rules');
 });
 
+await test('1.0.66 rule lint: taught rules that contradict or repeat each other, ask for another language than me.md, name a gone file, or forbid a path only in words; remember says it at once; doctor and session start; scoped rules of other areas never clash', async () => {
+  const R = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'rule-lint.mjs')).href);
+  const kinds = (lessons, me = { fields: [] }, forbidden = ['.env*', '.harness/**']) => R.lintRules({ lessons, me, root: REPO, forbidden }).map((i) => `${i.kind}:${i.ids.join('+')}`).join(' ');
+  assert(kinds([{ id: 'L1', date: '2026-12-01', text: 'Always run npm test before a push' }, { id: 'L2', date: '2026-12-10', text: "Don't run npm test before a push, it is slow" }]) === 'contradiction:L1+L2', 'opposite');
+  assert(/the newer one \(L2, 2026-12-10\) wins/.test(R.lintRules({ lessons: [{ id: 'L1', date: '2026-12-01', text: 'Always run npm test before a push' }, { id: 'L2', date: '2026-12-10', text: 'Never run npm test before a push' }], me: { fields: [] }, forbidden: [] })[0].text), 'newest wins until the person answers');
+  assert(kinds([{ id: 'L1', text: 'Always run npm test before a push' }, { id: 'L4', text: 'Always run the npm test before every push' }]) === 'duplicate:L1+L4', 'duplicate');
+  assert(kinds([{ id: 'L5', text: '{when: ui} Never use inline styles' }, { id: 'L6', text: '{when: api} Always use inline styles' }]) === '', 'different areas never clash');
+  assert(kinds([{ id: 'L1', text: 'Never commit the .env file' }, { id: 'L2', text: 'Always commit the lockfile' }]) === '', 'different objects are not a clash');
+  assert(kinds([{ id: 'L3', text: 'Answer in English' }, { id: 'L8', text: 'Write code comments in English' }], { fields: [{ key: 'language', value: 'Khmer' }] }) === 'profile:L3', 'language against me.md; code comments are not answers');
+  assert(kinds([{ id: 'L7', text: 'Keep `src/gone-for-good.js` small' }, { id: 'L9', text: 'Never touch `.env.local`' }]) === 'missing-path:L7', 'a gone file; a protected path may rightly not exist');
+  assert(kinds([{ id: 'L1', text: 'Never edit `docs/legal/terms.md` without legal review' }]).includes('could-be-check:L1') && kinds([{ id: 'L1', text: 'Never edit `.harness/config.json` by hand' }]) === '', 'a never-edit rule the charter does not cover yet');
+  const d = sandbox();
+  const M = (...a) => node(d, ['.harness/memory.mjs', ...a]);
+  M('remember', 'Always squash commits before a merge');
+  const r = M('remember', 'Never squash commits before a merge');
+  assert(r.status === 0 && /Remembered L2/.test(r.stdout) && /! L1 \("Always squash commits before a merge"\) and L2 .* seem to say opposite things/.test(r.stdout), r.stdout);
+  const lint = M('lint');
+  assert(/1 thing\(s\) to check/.test(lint.stdout) && JSON.parse(M('lint', '--json').stdout)[0].kind === 'contradiction', lint.stdout);
+  assert(/1 thing\(s\) to check in the rules you taught/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor');
+  const start = spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch'], { cwd: d, env: { ...env, HARNESS_ROOT: d }, encoding: 'utf8', input: '', timeout: 30000 }).stdout;
+  assert(/1 rule\(s\) the person taught need a look/.test(start) && /change or forget a rule only with their yes/.test(start), start.split('\n').filter((l) => /rule/.test(l)).join('\n'));
+  M('forget', 'L1');
+  assert(/agree with each other/.test(M('lint').stdout), 'clean after the person chose');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

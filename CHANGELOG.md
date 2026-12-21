@@ -10,6 +10,24 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.66 — 2026-12-21
+
+- **Rules that disagree are found and asked about.** `node .harness/memory.mjs lint` checks the rules you taught
+  (lessons.md) with plain code: two rules that seem to say opposite things ("always … / never …" about the same thing), two
+  that say nearly the same thing, a rule asking for another answer language than your own `me.md`, a rule naming a file
+  that no longer exists, and a "never edit `path`" rule that the charter does not enforce yet. Until you answer, the newer
+  rule wins; a rule is changed or forgotten only with your yes. Rules scoped to different areas (`--when`) never clash.
+  Models given two rules that disagree tend to pick one side without saying so (ConInstruct), so the harness says it.
+- **Said at the right moment.** `memory.mjs remember` warns at once when the new rule clashes with an older one, while you
+  are still there to answer. `doctor` and session start mention open clashes (session start leaves out duplicates).
+- **From a sentence to a check.** A "never edit `docs/legal/terms.md`" rule is a sentence an AI can miss; the lint suggests
+  adding the path to `forbiddenPaths` in `.harness/charter.md`, which the guard enforces. It only suggests: the charter
+  stays the owner's to edit (Thoughtworks Technology Radar: enforce what you can with hooks and checks).
+- Who is affected: projects with taught rules. Reports only; no config, permission or hook change.
+
+**សង្ខេបជាភាសាខ្មែរ:** `memory.mjs lint` រកច្បាប់ក្នុង lessons.md ដែលផ្ទុយគ្នា ស្ទួនគ្នា ឬផ្ទុយភាសាក្នុង me.md ឬលើក file ដែលលែងមាន។
+`remember` ព្រមានភ្លាមៗ ពេលច្បាប់ថ្មីផ្ទុយច្បាប់ចាស់។ មុនអ្នកឆ្លើយ ច្បាប់ថ្មីជាងឈ្នះ។ ច្បាប់ប្តូរ ឬលុបតែពេលអ្នកយល់ព្រមប៉ុណ្ណោះ។
+
 ## 1.0.65 — 2026-12-21
 
 - **A context budget for what an AI reads at session start.** `node .harness/memory.mjs budget` shows about how many

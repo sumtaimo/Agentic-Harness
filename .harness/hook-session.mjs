@@ -329,6 +329,11 @@ try {
   lines.push(agyMode
     ? '- To run work through the controller in Antigravity: start with `node .harness/visible.mjs brief --goal "<task>" --editor antigravity`, delegate via `visible.mjs assign`, verify via `visible.mjs verify`, and finish with `visible.mjs judge` / `visual attach` as required. Status: `node .harness/status.mjs`. Health: `node .harness/doctor.mjs`.'
     : '- To run work with visible named agents: use /harness:run <goal>. Autonomous: /harness:auto. Team: /harness:team. Status: /harness:status. Health check: /harness:doctor. Teach a rule: /harness:teach <rule>. Several sessions at once (Session A + up to 4 child sessions): /harness:sessions.');
+  try { // rule lint (1.0.66)
+    const { lintRules } = await import('./lib/rule-lint.mjs');
+    const issues = lintRules().filter((i) => i.kind !== 'duplicate');
+    if (issues.length) lines.push(`- ${issues.length} rule(s) the person taught need a look (${issues[0].text.slice(0, 200)}${issues.length > 1 ? ' …' : ''}). Until they answer, the newer rule wins. Ask them once; change or forget a rule only with their yes (node .harness/memory.mjs lint).`);
+  } catch { /* never block the session */ }
   if (process.env.HARNESS_BUDGET_PROBE !== '1') try { // context budget (1.0.65): one line when what an AI reads at session start has grown past the budget
     const { startupBudget } = await import('./lib/context-budget.mjs');
     const b = startupBudget({ sessionNote: lines.join('\n') });
