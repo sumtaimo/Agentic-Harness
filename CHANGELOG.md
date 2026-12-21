@@ -10,6 +10,28 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.64 — 2026-12-21
+
+- **Newest evidence wins over an old note.** `plan.mjs pickup`, session start and the new `node .harness/plan.mjs check`
+  compare `HANDOFF.md` with git and `PLAN.md`, with plain code and no model, and list what is out of date before the
+  handoff text: commits that changed the project after the handoff was written (its own commit does not count), a plan
+  step it calls current that `PLAN.md` now shows done or dropped, commits it names that this folder does not have (pull
+  first), files it names in backticks that were removed or renamed since, and a handoff older than 7 days that nobody
+  picked up. Under it, one line says where things stand now, from git. The order is fixed: git now, then the newer of
+  `PLAN.md` and `HANDOFF.md`, then the older note.
+- **`PLAN.md` is checked against itself** after hand edits: two steps in progress, or a step marked done that still has an
+  open fix from the user. Session start says so.
+- A new handoff records the plan step it was written in (header), so the check is exact; older handoffs are read from
+  their "Plan:" line. Outside practice this follows: Anthropic's long-running harness article (each session starts from
+  git log and the progress file), "freshness guards" for coding agents (repo fingerprint, drift classified by code, not by
+  the model), and the Handover protocol's claim-staleness check.
+- Who is affected: anyone using `HANDOFF.md` between a cloud and a local agent (Motion Builder's "Start here" notes
+  included). Nothing is rewritten; it only reports. No config, permission or hook change.
+
+**សង្ខេបជាភាសាខ្មែរ:** ពេល pickup, ពេលចាប់ផ្តើម session និង `plan.mjs check` harness ប្រៀបធៀប HANDOFF.md ជាមួយ git និង PLAN.md
+ហើយប្រាប់អ្វីដែលហួសសម័យ: commit ថ្មីបន្ទាប់ពី handoff, ជំហាន PLAN ដែលបានរួចហើយ, commit ឬ file ដែលវាលើកឡើងតែលែងមាន។ ភស្តុតាងថ្មីបំផុតឈ្នះ:
+git ឥឡូវ, បន្ទាប់មក PLAN.md ឬ HANDOFF.md មួយណាថ្មីជាង។ វាគ្រាន់តែរាយការណ៍ មិនកែអ្វីទេ។
+
 ## 1.0.63 — 2026-12-21
 
 - **Evidence types in the done contract.** Each criterion may now say what its "met" must rest on: `"evidence": "test"`

@@ -21,6 +21,8 @@
  *                                                  hand a step to the harness backlog (READY) so autopilot runs it
  *   node .harness/plan.mjs handoff [--next "…"] [--note "…"] [--from cloud|local]   write HANDOFF.md (then commit + push it)
  *   node .harness/plan.mjs pickup                  read HANDOFF.md, check its commit is here, mark it picked up
+ *   node .harness/plan.mjs check                   is HANDOFF.md out of date? (commits since, plan moved on, commits/files it names
+ *                                                  that are gone; newest evidence wins)   [--json]
  *   node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"
  *                                                  a check HANDOFF.md waits on, seen in a real browser (done-contract evidence)
  *   node .harness/plan.mjs checked <run>/<id> --by "<name>" [--note "…"]   a person looked and said yes (their own terminal)
@@ -183,8 +185,19 @@ try {
     case 'pickup': {
       const r = P.pickupHandoff();
       for (const w of r.warnings) console.log(`! ${w}`);
+      const fl = P.freshnessLines(r.freshness);
+      if (fl.length) console.log(`${fl.join('\n')}\n`);
       console.log(r.text.replace(/<!-- harness-handoff .*? -->\n?/, '').replace(/<!-- harness-checks-(start|end) -->\n?/g, '').replace(/ <!-- check \{.*?\} -->/g, '').trimEnd());
       if (!r.warnings.length) console.log(`\n(picked up${r.meta.pickedUpBy ? ` by the ${r.meta.pickedUpBy} agent` : ''}; the next session will not be reminded)`);
+      break;
+    }
+    case 'check': case 'fresh': {
+      const h = P.readHandoff();
+      const f = P.handoffFreshness({ handoff: h });
+      if (!h && !has('--json')) { console.log(f.issues.length ? P.freshnessLines(f).join('\n') : 'No HANDOFF.md yet, and PLAN.md agrees with itself.'); break; }
+      if (has('--json')) { console.log(JSON.stringify(f, null, 2)); break; }
+      const fl = P.freshnessLines(f);
+      console.log(fl.length ? fl.join('\n') : `HANDOFF.md (${h.meta.at || 'no date'}) agrees with git and PLAN.md: no newer commits, plan step or missing commit/file found.`);
       break;
     }
     case 'checked': {

@@ -8537,6 +8537,48 @@ await test('1.0.63 local agent with a browser: nothing is handed off; a screensh
   assert(v2.status === 0 && /✖ C2 the footer reads well — not looked at by a person/.test(v2.stdout), v2.stdout);
 });
 
+await test('1.0.64 freshness: HANDOFF.md is checked against git and PLAN.md (commits since, the plan moved on, commits and files it names that are gone); newest evidence wins; a fresh handoff shows nothing', () => {
+  const d = sandbox();
+  const gitEnv = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const G = (...a) => spawnSync('git', a, { cwd: d, env: { ...process.env, ...gitEnv }, encoding: 'utf8' });
+  const cloud = { HARNESS_HOST: 'cloud-box', HARNESS_SIDE: 'cloud' }; const local = { HARNESS_HOST: 'laptop', HARNESS_SIDE: 'local' };
+  const P = (e, ...a) => node(d, ['.harness/plan.mjs', ...a], e);
+  G('init', '-q', '-b', 'lab'); agentsWrite(d, [['src/old.js', 'export const a = 1;\n']]);
+  P(cloud, 'add', 'Build the hero'); P(cloud, 'add', 'Polish the footer'); P(cloud, 'start');
+  G('add', '-A'); G('commit', '-qm', 'start');
+  assert(P(cloud, 'handoff', '--next', 'finish the hero in `src/old.js`', '--note', 'the fix is in deadbeef1234 and `src/old.js`').status === 0, 'handoff');
+  G('add', '-A'); G('commit', '-qm', 'handoff');
+  const fresh = P(local, 'check');
+  assert(fresh.status === 0 && JSON.parse(P(local, 'check', '--json').stdout).issues.map((i) => i.kind).join() === 'unknown-commit', 'the handoff commit itself does not count; only the commit it names that nobody has: ' + fresh.stdout);
+  // the project moves on after the note
+  P(cloud, 'done'); fs.rmSync(path.join(d, 'src', 'old.js')); agentsWrite(d, [['src/hero.js', 'export const hero = 1;\n']]);
+  G('add', '-A'); G('commit', '-qm', 'hero done, old.js removed');
+  const c = P(local, 'check');
+  assert(/1 commit\(s\) changed the project after HANDOFF\.md was written \(newest: \w+ hero done, old\.js removed/.test(c.stdout), c.stdout);
+  assert(/written while P1 "Build the hero" was in progress; PLAN\.md now shows it done and P2 "Polish the footer" in progress\. PLAN\.md is newer: go by it/.test(c.stdout), c.stdout);
+  assert(/names `src\/old\.js`, which no longer exists \(removed or renamed in \w+/.test(c.stdout), c.stdout);
+  assert(/names commit deadbeef1234, which this folder does not have/.test(c.stdout) && /Now, from git: branch lab at \w+/.test(c.stdout), c.stdout);
+  const j = JSON.parse(P(local, 'check', '--json').stdout);
+  assert(j.issues.map((i) => i.kind).join() === 'commits-since,plan-moved,unknown-commit,missing-path', JSON.stringify(j.issues.map((i) => i.kind)));
+  const status = spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch'], { cwd: d, env: { ...env, ...local, HARNESS_ROOT: d }, encoding: 'utf8', input: '', timeout: 30000 }).stdout;
+  assert(/HANDOFF\.md may be out of date \(4 sign\(s\)/.test(status), status.split('\n').filter((l) => /HANDOFF/.test(l)).join('\n'));
+  const pick = P(local, 'pickup');
+  assert(/^Out of date or contradicted \(newest evidence wins/m.test(pick.stdout) && pick.stdout.indexOf('Out of date') < pick.stdout.indexOf('# Handoff'), pick.stdout);
+  // an older handoff (no plan in its header) is read from its "- Plan:" line
+  const old = read(d, '.harness/memory/HANDOFF.md').replace(/,"plan":\{[^}]*\}/, '');
+  fs.writeFileSync(path.join(d, '.harness', 'memory', 'HANDOFF.md'), old);
+  assert(/PLAN\.md now shows it done/.test(P(local, 'check').stdout), 'old handoff format');
+  // a new handoff is fresh again
+  P(local, 'handoff', '--next', 'polish the footer'); G('add', '-A'); G('commit', '-qm', 'handoff 2');
+  assert(/agrees with git and PLAN\.md/.test(P(cloud, 'check').stdout), P(cloud, 'check').stdout);
+  // PLAN.md against itself, after a hand edit
+  fs.writeFileSync(path.join(d, '.harness', 'memory', 'PLAN.md'), read(d, '.harness/memory/PLAN.md').replace('- [x] P1 Build the hero', '- [>] P1 Build the hero\n  - [ ] fix N9 (2026-12-21): keep the old colour'));
+  const pc = P(cloud, 'check');
+  assert(/PLAN\.md has 2 steps in progress \(P1, P2\)/.test(pc.stdout), pc.stdout);
+  fs.writeFileSync(path.join(d, '.harness', 'memory', 'PLAN.md'), read(d, '.harness/memory/PLAN.md').replace('- [>] P1', '- [x] P1'));
+  assert(/PLAN\.md marks P1 done, but it has an open fix from the user \(N9\)/.test(P(cloud, 'check').stdout), P(cloud, 'check').stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

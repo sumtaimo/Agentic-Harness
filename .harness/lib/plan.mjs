@@ -330,7 +330,7 @@ export function writeHandoff({ from = detectSide(), to = null, next = '', note =
   const other = to || (side === 'cloud' ? 'local' : 'cloud');
   const g = gitFacts();
   const p = planSummary();
-  const meta = { at: new Date().toISOString(), from: side, to: other, branch: g?.branch || null, head: g?.head || null, host: thisHost() };
+  const meta = { at: new Date().toISOString(), from: side, to: other, branch: g?.branch || null, head: g?.head || null, host: thisHost(), ...(p.exists ? { plan: { done: p.done, total: p.total, current: p.current?.id || null, currentTitle: p.current ? clean(p.current.title, 120) : '' } } : {}) };
   const nextText = clean(next, 600) || (p.current ? `Finish ${p.current.id} "${p.current.title}"${p.current.openFixes.length ? ` (open fixes: ${p.current.openFixes.map((f) => f.id).join(', ')})` : ''}.` : p.next ? `Start ${p.next.id} "${p.next.title}": node .harness/plan.mjs start` : '(not given: ask the user what is next)');
   const L = ['# Handoff', '', `<!-- harness-handoff ${JSON.stringify(meta)} -->`, `Written ${stamp()} (${utcOffset()}) by the ${side} agent, for the ${other} agent. Replaced by the next handoff (git keeps the old ones).`, '', '## Where things are', ''];
   if (g) {
@@ -465,11 +465,111 @@ export function closeHandoffChecks(runId, ids = [], { way = 'screenshot', by = '
   return hit.map((i) => i.key);
 }
 
+// ───────────── Freshness: HANDOFF.md / PLAN.md against git and each other (1.0.64) ─────────────
+//
+// A note is a claim from the moment it was written. Before an agent acts on HANDOFF.md, the harness checks it against
+// newer evidence, without a model: commits made since it was written (code that changed after the note), the plan's
+// state now (PLAN.md moved on), commits and files it names that this folder does not have. The rule is "newest evidence
+// wins": git now, then whichever of PLAN.md and HANDOFF.md changed last, then the older note.
+
+const HEX_RE = /(?<![\w/.-])([0-9a-f]{7,40})(?![\w/-])/g;
+const PATH_RE = /`([^`\s<>*{}|]+)`/g;
+const looksLikePath = (t) => !/^[a-z]+:\/\//i.test(t) && !t.startsWith('-') && !/^node\s/.test(t) && (t.includes('/') || /\.[A-Za-z0-9]{1,6}$/.test(t)) && !/^\.?\.?\/?$/.test(t) && !/\.\.\./.test(t);
+
+/** The plan line a handoff recorded: from its header (1.0.64+) or its "- Plan: …" line (older handoffs). */
+function handoffPlanClaim(h) {
+  if (h.meta?.plan) return h.meta.plan;
+  const m = (h.text.match(/^- Plan: (\d+)\/(\d+) step\(s\) done(?:; now (P\d+) "([^"]*)")?/m) || []);
+  return m[0] ? { done: Number(m[1]), total: Number(m[2]), current: m[3] || null, currentTitle: m[4] || '' } : null;
+}
+
+/** The handoff text an agent wrote by hand or that names things (not the generated "Who does what" block or the header). */
+const claimText = (text) => text.replace(HEADER_RE, '').replace(/\n## Who does what[\s\S]*$/, '').replace(/<!-- check \{.*?\} -->/g, '');
+
+/** PLAN.md against itself (hand edits): two steps in progress, or a done step with an open fix. [{ kind, text }] */
+export function planConflicts(p = (() => { try { return loadPlan(); } catch { return null; } })()) {
+  const issues = [];
+  if (p?.exists) {
+    const inProgress = p.steps.filter((x) => x.state === '>');
+    if (inProgress.length > 1) issues.push({ kind: 'plan-conflict', text: `PLAN.md has ${inProgress.length} steps in progress (${inProgress.map((x) => x.id).join(', ')}); only one can be. Ask the person which one is current, then fix PLAN.md.` });
+    const doneOpen = p.steps.filter((x) => x.state === 'x' && x.fixes.some((f) => f.open));
+    if (doneOpen.length) issues.push({ kind: 'plan-conflict', text: `PLAN.md marks ${doneOpen.map((x) => x.id).join(', ')} done, but ${doneOpen.length > 1 ? 'they have' : 'it has'} an open fix from the user (${doneOpen.flatMap((x) => x.fixes.filter((f) => f.open).map((f) => f.id)).join(', ')}): the step is not done until the fix is resolved.` });
+  }
+  return issues;
+}
+
+/**
+ * Check HANDOFF.md against git and PLAN.md. Returns { issues: [{ kind, text }], now } (no handoff: no issues).
+ * kinds: commits-since, plan-moved, plan-conflict, unknown-commit, missing-path, old.
+ */
+export function handoffFreshness({ handoff = readHandoff(), plan = null, now = Date.now() } = {}) {
+  const issues = [];
+  if (!handoff) return { issues: plan || fs.existsSync(PLAN_FILES.plan) ? planConflicts(plan || undefined) : [], now: null };
+  const g = gitFacts();
+  const meta = handoff.meta || {};
+  const at = Date.parse(meta.at || '');
+  // 1. code changed after the note: commits since its head that touch more than the handoff itself
+  if (g && meta.head && gitOk(['cat-file', '-e', `${meta.head}^{commit}`]) && gitOk(['merge-base', '--is-ancestor', meta.head, 'HEAD'])) {
+    const n = Number(git(['rev-list', '--count', `${meta.head}..HEAD`, '--', '.', ':(exclude).harness/memory/HANDOFF.md']) || 0);
+    if (n > 0) {
+      const last = git(['log', '-1', '--format=%h %s (%cr)', `${meta.head}..HEAD`, '--', '.', ':(exclude).harness/memory/HANDOFF.md']) || '';
+      issues.push({ kind: 'commits-since', text: `${n} commit(s) changed the project after HANDOFF.md was written (newest: ${last.slice(0, 140)}). Where they differ, the code and git log win over the note: read them before acting on its next step.` });
+    }
+  }
+  // 2. the plan moved on after the note
+  const claim = handoffPlanClaim(handoff);
+  const p = plan || (() => { try { return loadPlan(); } catch { return null; } })();
+  if (claim && p?.exists) {
+    const s = planSummary(p);
+    const step = claim.current ? p.steps.find((x) => x.id === claim.current) : null;
+    if (step && (step.state === 'x' || step.state === '-')) issues.push({ kind: 'plan-moved', text: `HANDOFF.md was written while ${claim.current} "${clean(claim.currentTitle || step.title, 80)}" was in progress; PLAN.md now shows it ${step.state === 'x' ? 'done' : 'dropped'}${s.current ? ` and ${s.current.id} "${clean(s.current.title, 80)}" in progress` : s.next ? `, next ${s.next.id} "${clean(s.next.title, 80)}"` : ''}. PLAN.md is newer: go by it.` });
+    else if (Number.isFinite(claim.done) && s.done > claim.done && !step) issues.push({ kind: 'plan-moved', text: `HANDOFF.md says ${claim.done}/${claim.total} plan step(s) were done; PLAN.md now says ${s.done}/${s.total}. PLAN.md is newer: go by it.` });
+  }
+  issues.push(...planConflicts(p));
+  // 3. commits and files the note names that this folder does not have
+  const body = claimText(handoff.text);
+  if (g) {
+    const seen = new Set();
+    for (const m of body.matchAll(HEX_RE)) {
+      const h = m[1];
+      if (seen.has(h) || !/[a-f]/.test(h) || !/\d/.test(h) || (meta.head && meta.head.startsWith(h))) continue;
+      seen.add(h);
+      if (!gitOk(['cat-file', '-e', `${h}^{commit}`])) issues.push({ kind: 'unknown-commit', text: `HANDOFF.md names commit ${h}, which this folder does not have: git pull (or fetch the branch it is on) before trusting what it says about it.` });
+      if (seen.size > 20) break;
+    }
+  }
+  const named = new Set();
+  for (const m of body.matchAll(PATH_RE)) {
+    const t = m[1].replace(/[),.:;]+$/, '').replace(/:\d+(:\d+)?$/, '');
+    if (named.has(t) || !looksLikePath(t) || path.isAbsolute(t)) continue;
+    named.add(t);
+    let exists = false;
+    try { exists = fs.existsSync(path.join(ROOT, t)); } catch { exists = true; }
+    if (!exists && g && git(['ls-files', '--error-unmatch', t]) === null && git(['log', '-1', '--format=%h', '--', t])) {
+      const gone = git(['log', '-1', '--format=%h (%cr)', '--diff-filter=DR', '--', t]);
+      issues.push({ kind: 'missing-path', text: `HANDOFF.md names \`${t}\`, which no longer exists${gone ? ` (removed or renamed in ${gone})` : ''}: find where it went before following that line.` });
+    }
+    if (named.size > 40) break;
+  }
+  // 4. an old note nobody picked up
+  if (Number.isFinite(at) && !meta.pickedUpAt && now - at > 7 * 24 * 3600 * 1000) issues.push({ kind: 'old', text: `HANDOFF.md is ${Math.round((now - at) / 86400000)} days old and was never picked up: treat it as history, and check its next step against PLAN.md and git log first.` });
+  return { issues, now: g ? { branch: g.branch, short: g.short, ahead: g.ahead, behind: g.behind, upstream: g.upstream, dirty: g.dirty.length } : null };
+}
+
+/** The freshness result as report lines (empty when nothing is out of date). */
+export function freshnessLines(f = handoffFreshness()) {
+  if (!f.issues.length) return [];
+  return ['Out of date or contradicted (newest evidence wins: git now, then the newer of PLAN.md and HANDOFF.md):', ...f.issues.map((i) => `  ! ${i.text}`),
+    ...(f.now ? [`  Now, from git: branch ${f.now.branch} at ${f.now.short}${f.now.upstream ? (f.now.ahead ? `, ${f.now.ahead} commit(s) not pushed to ${f.now.upstream}` : `, pushed to ${f.now.upstream}`) + (f.now.behind ? `, ${f.now.behind} behind it` : '') : ', no upstream'}, ${f.now.dirty} uncommitted change(s).`] : [])];
+}
+
 /** Read the handoff, check that its commit is in this folder, and mark it picked up. Never changes code. */
 export function pickupHandoff({ side = detectSide() } = {}) {
   const h = readHandoff();
   if (!h) fail('No handoff yet (.harness/memory/HANDOFF.md). Ask the other side to run: node .harness/plan.mjs handoff');
   const warnings = [];
+  let freshness = { issues: [], now: null };
+  try { freshness = handoffFreshness({ handoff: h }); } catch { /* a check never blocks a pickup */ }
   const g = gitFacts();
   if (h.meta.head && g) {
     if (!gitOk(['cat-file', '-e', `${h.meta.head}^{commit}`])) warnings.push(`This folder does not have the handoff's commit ${h.meta.head.slice(0, 9)} yet: git pull${h.meta.branch ? ` (branch ${h.meta.branch})` : ''} first.`);
@@ -481,7 +581,7 @@ export function pickupHandoff({ side = detectSide() } = {}) {
     write(PLAN_FILES.handoff, h.text.replace(HEADER_RE, `<!-- harness-handoff ${JSON.stringify(meta)} -->`));
     h.meta = meta;
   }
-  return { ...h, warnings };
+  return { ...h, warnings, freshness };
 }
 
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return !Number.isFinite(m) ? '' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
@@ -498,6 +598,13 @@ export function planStatusLines() {
   }
   const h = waitingHandoff();
   if (h) out.push(`HANDOFF.md from the ${h.meta.from || '?'} agent (${ago(h.meta.at)}) is not picked up yet: read it first with node .harness/plan.mjs pickup`);
+  try { for (const c of planConflicts()) out.push(c.text); } catch { /* never block a session */ }
+  if (h) {
+    try {
+      const f = handoffFreshness({ handoff: h });
+      if (f.issues.length) out.push(`HANDOFF.md may be out of date (${f.issues.length} sign(s): ${f.issues[0].text.slice(0, 160)}${f.issues[0].text.length > 160 ? '…' : ''}). Newest evidence wins: node .harness/plan.mjs check`);
+    } catch { /* never block a session */ }
+  }
   const checks = parseHandoffChecks(readHandoff()?.text || '').filter((i) => !i.done);
   if (checks.length) out.push(`HANDOFF.md: ${checks.length} check(s) wait for a browser or a person (${checks.slice(0, 4).map((i) => `${i.key} ${i.evidence}`).join(', ')}${checks.length > 4 ? ', …' : ''}). With a browser: open the page, then node .harness/plan.mjs checked <run>/<id> --screenshot <png> --note "…"`);
   return out;

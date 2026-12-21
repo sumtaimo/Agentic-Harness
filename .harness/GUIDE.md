@@ -169,6 +169,12 @@ so a verify never reverts them), all written with `node .harness/plan.mjs`:
   Its "Waiting for a browser or a person" list holds done-contract checks the other side could not do (section 4, 1b):
   open the page, then `plan.mjs checked <run>/<id> --screenshot <png> --note "<what it shows>"`, commit and push. The list
   is kept by every later handoff while an item is open.
+- **Newest evidence wins.** A note is a claim from the moment it was written. `pickup`, session start and
+  `plan.mjs check` compare `HANDOFF.md` with git and `PLAN.md`, without a model: commits that changed the project after it
+  was written (the handoff's own commit does not count), a plan step it calls current that `PLAN.md` now shows done, commits
+  it names that this folder does not have, files it names (in backticks) that were removed, a handoff older than 7 days
+  that nobody picked up, and `PLAN.md` contradicting itself (two steps in progress, a done step with an open fix). Where
+  they differ, git now wins, then the newer of `PLAN.md` and `HANDOFF.md`.
 
 ## 3. How to talk to this user
 
