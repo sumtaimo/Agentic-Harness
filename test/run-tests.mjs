@@ -8369,6 +8369,54 @@ await test('1.0.61 the guard never lets a step through unseen when it crashes: C
   assert(agy.status === 0 && a.decision === 'force_ask' && /internal error \(boom\)/.test(a.reason), agy.stdout + agy.stderr);
 });
 
+await test('1.0.62 Codex: a new install gets .codex/hooks.json (session note + guard) and a deny rule for it; an existing install is left as it was until --codex-hooks; a project\'s own .codex/hooks.json is merged; doctor checks it', () => {
+  const inst = (dir, ...a) => spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), dir, '--no-auto-assign', ...a], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-codex-'));
+  const r = inst(fresh);
+  const h = json(path.join(fresh, '.codex', 'hooks.json'));
+  assert(r.status === 0 && /wrote  \.codex\/hooks\.json/.test(r.stdout) && /hook-guard\.mjs --codex/.test(JSON.stringify(h.hooks.PreToolUse)) && h.hooks.PreToolUse[0].matcher === 'Bash|apply_patch|Edit|Write' && /hook-session\.mjs/.test(JSON.stringify(h.hooks.SessionStart)), r.stdout);
+  assert(json(path.join(fresh, '.claude', 'settings.json')).permissions.deny.includes('Edit(.codex/hooks.json)'), 'deny rule for the Codex hooks file');
+  assert(/kept   \.codex\/hooks\.json/.test(inst(fresh).stdout), 'reinstall keeps it');
+  assert(/\.codex\/hooks\.json hooks set: SessionStart, PreToolUse/.test(node(fresh, ['.harness/doctor.mjs']).stdout), 'doctor checks it');
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-codex-old-'));
+  inst(old, '--no-codex-hooks');
+  assert(!fs.existsSync(path.join(old, '.codex', 'hooks.json')), '--no-codex-hooks writes none');
+  const up = inst(old);
+  assert(!fs.existsSync(path.join(old, '.codex', 'hooks.json')) && /Codex users: add the harness guard for Codex with  --codex-hooks/.test(up.stdout) && !json(path.join(old, '.claude', 'settings.json')).permissions.deny.includes('Edit(.codex/hooks.json)'), 'an existing install is unchanged: ' + up.stdout);
+  fs.mkdirSync(path.join(old, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(old, '.codex', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node mine.js' }] }] } }));
+  const m = inst(old, '--codex-hooks');
+  const mh = json(path.join(old, '.codex', 'hooks.json'));
+  assert(/merged harness hooks into existing \.codex\/hooks\.json/.test(m.stdout) && mh.hooks.PreToolUse.length === 2 && mh.hooks.PreToolUse[0].hooks[0].command === 'node mine.js', JSON.stringify(mh));
+  for (const d of [fresh, old]) fs.rmSync(d, { recursive: true, force: true });
+});
+
+await test('1.0.62 Codex guard: apply_patch paths are checked (Add, Update, Delete, Move to), an "ask" becomes a block because Codex cannot ask, Bash is guarded, the hooks file is protected, a crash blocks', async () => {
+  const { patchPaths } = await import(pathToFileURL(path.join(REPO, '.harness', 'hook-guard.mjs')).href);
+  assert(patchPaths('*** Begin Patch\n*** Update File: src/a.js\n@@\n-x\n+y\n*** Move to: src/b.js\n*** Add File: .env\n+K=1\n*** Delete File: old.txt\n*** End Patch').join() === 'src/a.js,src/b.js,.env,old.txt', 'patch paths');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-codex-guard-'));
+  spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const e2 = { ...env }; delete e2.CLAUDE_PROJECT_DIR; delete e2.HARNESS_ROOT;
+  const G = (tool, input, cwd = d, pre = []) => spawnSync(process.execPath, [...pre, '.harness/hook-guard.mjs', '--codex'].map((x) => (x === '.harness/hook-guard.mjs' ? path.join(d, x) : x)), { cwd, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd, tool_name: tool, tool_input: input }), encoding: 'utf8', env: e2 });
+  const patch = (f) => ({ command: `*** Begin Patch\n*** Update File: ${f}\n@@\n-a\n+b\n*** End Patch` });
+  const env1 = G('apply_patch', { command: '*** Begin Patch\n*** Add File: .env\n+K=1\n*** End Patch' });
+  assert(env1.status === 2 && /BLOCKED/.test(env1.stderr), env1.stderr);
+  const charter = G('apply_patch', patch('.harness/charter.md'));
+  assert(charter.status === 2 && /Codex cannot ask; the owner does this step themselves/.test(charter.stderr), charter.stdout + charter.stderr);
+  const hooks = G('apply_patch', patch('.codex/hooks.json'));
+  assert(hooks.status === 2 && /configures harness runtime hooks/.test(hooks.stderr), hooks.stderr);
+  fs.mkdirSync(path.join(d, 'src', 'deep'), { recursive: true });
+  const sub = G('apply_patch', patch('../../.env'), path.join(d, 'src', 'deep'));
+  assert(sub.status === 2, 'started in a subfolder: the project root is still found and ../../.env is blocked: ' + sub.stderr);
+  const reset = G('Bash', { command: 'git reset --hard' });
+  assert(reset.status === 2 && /BLOCKED/.test(reset.stderr), reset.stderr);
+  assert(G('Bash', { command: 'ls' }).status === 0, 'a harmless command passes');
+  const crashNoCwd = spawnSync(process.execPath, ['--import', 'data:text/javascript,process.cwd=()=>{throw new Error("boom")}', path.join(d, '.harness', 'hook-guard.mjs'), '--codex'], { cwd: d, input: JSON.stringify({ tool_name: 'apply_patch', tool_input: patch('src/a.js') }), encoding: 'utf8', env: e2 });
+  const o = JSON.parse(crashNoCwd.stdout || '{}');
+  assert(crashNoCwd.status === 0 && o.hookSpecificOutput?.permissionDecision === 'deny' && /Codex cannot ask, so it was blocked/.test(o.hookSpecificOutput.permissionDecisionReason), crashNoCwd.stdout + crashNoCwd.stderr );
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

@@ -1002,7 +1002,7 @@ const SKIP_DIRS = new Set(['.git', '.harness', 'node_modules', 'dist', 'build', 
 // Files the installer wrote into a project: the named agents, the harness slash commands and the hook / rule pointers.
 // They are the harness, not the person's app, and right after install they fill a small project's file list and its git
 // hotspots. Prompts and repo summaries leave them out (skipScaffold); snapshots and scope checks still see every file.
-const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|security|orchestrator)\.md|\.claude\/commands\/harness(?:\.md|\/[^/]+\.md)|\.claude\/settings\.json|\.agents\/hooks\.json|\.cursor\/rules\/harness\.mdc|\.windsurfrules|\.github\/copilot-instructions\.md|\.vscode\/tasks\.json)$/;
+const HARNESS_SCAFFOLD_RE = /^(?:\.claude\/agents\/(?:lead-[^/]+|reviewer|security|orchestrator)\.md|\.claude\/commands\/harness(?:\.md|\/[^/]+\.md)|\.claude\/settings\.json|\.agents\/hooks\.json|\.codex\/hooks\.json|\.cursor\/rules\/harness\.mdc|\.windsurfrules|\.github\/copilot-instructions\.md|\.vscode\/tasks\.json)$/;
 export function isHarnessScaffold(file) { return HARNESS_SCAFFOLD_RE.test(String(file || '').replace(/\\/g, '/')); }
 
 /**

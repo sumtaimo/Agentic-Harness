@@ -6,11 +6,15 @@
  *   Protocols supported:
  *     - Claude Code (default): stdin `{ tool_name, tool_input }`, exit 2 + stderr to block, exit 0 to allow.
  *     - Antigravity (`--agy` or camelCase `toolCall` stdin): stdout JSON `{ decision: "allow" | "deny" | "force_ask", reason? }`, exit 0.
+ *     - Codex (`--codex`, `.codex/hooks.json`): stdin `{ tool_name, tool_input, cwd }` like Claude Code; shell calls arrive as `Bash`,
+ *       file edits as `apply_patch` whose `tool_input.command` is the patch (each `*** Add/Update/Delete File:` and `*** Move to:` path
+ *       is checked). Codex cannot ask (an `ask` decision fails and the tool runs), so every "ask" here becomes a deny that tells the
+ *       person to do the step themselves. Exit 2 + stderr blocks. Not yet tried in a real Codex session (learn.chatgpt.com/codex/hooks).
  *
  *   File edits guarded (`Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`):
  *     - Hard deny always: `.env` / `.env.*` (not `.env.example`), `.git/**`, `.harness/releases/**`, and charter `forbiddenPaths` (excl. `.harness/**`).
  *     - Hard deny in installed projects (`.harness/MANIFEST.json` exists): harness core (`.harness/*.mjs`, `.harness/lib/**`, `.harness/MANIFEST.json`)
- *       and runtime hook configs (`.claude/settings.json`, `.agents/hooks.json`).
+ *       and runtime hook configs (`.claude/settings.json`, `.agents/hooks.json`, `.codex/hooks.json`).
  *     - Headless worker (`HARNESS_WORKER=1`): enforces `HARNESS_WORKER_READONLY=1` (blocks all writes) and `HARNESS_WORKER_FILES` target scope.
  *     - Antigravity `force_ask` parity: `.harness/charter.md`, `.harness/config.json`, `.harness/team.json`, `.claude/agents/**`, `.claude/commands/**`,
  *       `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`.
@@ -40,6 +44,28 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
 }
 
 const AGY_FLAG = process.argv.includes('--agy');
+const CODEX_FLAG = process.argv.includes('--codex');
+
+/** The paths a Codex apply_patch touches (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`). */
+export function patchPaths(patch) {
+  const out = [];
+  for (const line of String(patch || '').split(/\r?\n/)) {
+    const m = line.match(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+?)\s*$/);
+    if (m) out.push(m[1]);
+  }
+  return [...new Set(out)];
+}
+
+/** The nearest folder at or above `start` that holds .harness/ (Codex runs hooks in the session's folder, maybe a subfolder). */
+function harnessRootFrom(start) {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.harness'))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) return path.resolve(start);
+    dir = up;
+  }
+}
 
 function readJsonSafe(file, fallback = null) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -169,7 +195,7 @@ export function fileGuardDecision(file, root, { isAgy = false, agentId = '', env
     if (/^\.harness\/[^/]+\.mjs$/.test(low) || low.startsWith('.harness/lib/') || low === '.harness/manifest.json') {
       return { decision: 'deny', reason: `${rel} is harness core code in an installed project (report the gap to the template instead)` };
     }
-    if (low === '.claude/settings.json' || low === '.agents/hooks.json') {
+    if (low === '.claude/settings.json' || low === '.agents/hooks.json' || low === '.codex/hooks.json') {
       return { decision: 'deny', reason: `${rel} configures harness runtime hooks/permissions (never edited by an agent in an installed project)` };
     }
   }
@@ -519,17 +545,20 @@ if (isMain) {
     process.exit(0);
   }
 
-  const isAgy = AGY_FLAG || Boolean(call?.toolCall || call?.hookEventName === 'PreToolUse');
+  const isCodex = CODEX_FLAG;
+  const isAgy = !isCodex && (AGY_FLAG || Boolean(call?.toolCall || call?.hookEventName === 'PreToolUse'));
   // A guard that crashes must not let the step through unseen: Antigravity ignores a hook that fails and runs the tool
   // ("safety gates should exit 0 and print a deny decision even on internal errors", antigravity.google/docs/hooks), and
   // Claude Code treats a crash as a non-blocking error. So an internal error asks the person instead of allowing.
   process.on('uncaughtException', (e) => {
     const why = `the harness guard hit an internal error (${String(e?.message || e).slice(0, 160)}), so it could not check this step. Allow it only if you expected it; then run node .harness/doctor.mjs`;
     if (isAgy) console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
+    else if (isCodex) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `[harness guard] ${why.replace('Allow it only if you expected it; then run', 'Codex cannot ask, so it was blocked; run')}` } }));
     else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `[harness guard] ${why}` } }));
     process.exit(0);
   });
-  const root = resolveRoot(call);
+  const root = isCodex && !process.env.CLAUDE_PROJECT_DIR && !process.env.HARNESS_ROOT ? harnessRootFrom(typeof call?.cwd === 'string' && call.cwd ? call.cwd : process.cwd()) : resolveRoot(call);
+  const editor = isAgy ? 'antigravity' : isCodex ? 'codex' : 'claude-code';
   const tool = String(isAgy ? (call?.toolCall?.name || call?.tool_name || '') : (call?.tool_name || call?.toolCall?.name || ''));
   const ti = (isAgy ? (call?.toolCall?.args || call?.tool_input) : (call?.tool_input || call?.toolCall?.args)) || {};
   const agentId = String(call?.agent_name || call?.subagent_type || call?.agentName || call?.agent || '').trim();
@@ -547,6 +576,8 @@ if (isMain) {
     process.exit(2);
   };
   const emitAsk = (why) => {
+    // Codex has no "ask": an ask decision fails and the tool runs anyway, so the step is blocked and left to the person.
+    if (isCodex) emitDeny(`${why} (this needs the owner's OK, and Codex cannot ask; the owner does this step themselves)`);
     if (isAgy) {
       console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
       process.exit(0);
@@ -555,14 +586,21 @@ if (isMain) {
     process.exit(0);
   };
 
-  if (/^(Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(tool)) {
+  if (isCodex && /^(apply_patch|Edit|Write)$/i.test(tool) && typeof ti.command === 'string') {
+    const base = typeof call?.cwd === 'string' && call.cwd ? call.cwd : process.cwd();
+    const results = patchPaths(ti.command).map((p) => [p, fileGuardDecision(path.resolve(base, p), root, { agentId })]);
+    for (const [, res] of results) if (res.decision === 'deny') emitDeny(res.reason);
+    for (const [, res] of results) if (res.decision === 'ask') emitAsk(res.reason);
+    for (const [, res] of results) if (res.activeRun) recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor, tool, file: res.rel });
+    emitAllow();
+  } else if (/^(Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(tool)) {
     const targetFile = ti.file_path || ti.notebook_path || ti.Path || ti.TargetFile || ti.AbsolutePath || ti.path || ti.filePath;
     const res = fileGuardDecision(targetFile, root, { isAgy, agentId });
     if (res.decision === 'deny') emitDeny(res.reason);
     if (res.decision === 'ask') emitAsk(res.reason);
     if (res.activeRun && targetFile) {
-      recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: res.rel });
-      const note = isAgy ? '' : loopNote(root, res.activeRun, res.rel); // Antigravity's PreToolUse has no field the model reads
+      recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor, tool, file: res.rel });
+      const note = isAgy || isCodex ? '' : loopNote(root, res.activeRun, res.rel); // Antigravity's PreToolUse has no field the model reads
       if (note) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } })); process.exit(0); }
     }
     emitAllow();
@@ -573,7 +611,7 @@ if (isMain) {
     if (res.decision === 'ask') emitAsk(res.reason);
     if (Array.isArray(res.attributed)) {
       for (const a of res.attributed) {
-        recordAttribution(root, a.runId, { agent: agentId || 'orchestrator-or-unknown', editor: isAgy ? 'antigravity' : 'claude-code', tool, file: a.file });
+        recordAttribution(root, a.runId, { agent: agentId || 'orchestrator-or-unknown', editor, tool, file: a.file });
       }
     }
     emitAllow();

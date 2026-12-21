@@ -10,6 +10,28 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.62 — 2026-12-21
+
+- **The harness guard for Codex.** A new install now writes `.codex/hooks.json`: Codex starts each session with the
+  harness note and checks each step with the harness guard (`hook-guard.mjs --codex`), as Claude Code and Antigravity
+  already do. The guard reads Codex's file edits (`apply_patch`: every `*** Add/Update/Delete File:` and `*** Move to:`
+  path) and shell commands (`Bash`), finds the project folder even when Codex starts in a subfolder, and protects
+  `.codex/hooks.json` itself. Codex cannot ask you mid-step (an "ask" answer fails and the step runs anyway), so a step
+  that needs your OK, such as editing `charter.md`, is blocked with a note that you do it yourself; a guard that crashes
+  blocks too. Codex runs project hooks only after you trust them once (`/hooks` in Codex). There is no Stop gate for
+  Codex yet. (Codex hooks documentation, learn.chatgpt.com/codex/hooks.)
+- **Not yet tried in a real Codex session.** The tests feed the guard the inputs the Codex documentation describes; a
+  first real run may still show a difference. `doctor` says so.
+- **Existing projects are unchanged.** An update does not add the file; the installer prints one line on how to add it:
+  `npx github:sumtaimo/Agentic-Harness#release . --codex-hooks`. `--no-codex-hooks` skips it on a new install. A project's
+  own `.codex/hooks.json` is kept and the harness hooks are added to it.
+- Who is affected: new installs, and Codex users who add `--codex-hooks`; no config or permission change for anyone else
+  (new installs also get the Claude Code deny rule `Edit(.codex/hooks.json)`).
+
+**សង្ខេបជាភាសាខ្មែរ:** ការដំឡើងថ្មីឥឡូវមាន `.codex/hooks.json` ដូច្នេះ Codex មាន guard របស់ harness ដូច Claude Code និង Antigravity។ ព្រោះ Codex
+មិនអាចសួរបាន ជំហានដែលត្រូវការការយល់ព្រមរបស់អ្នកត្រូវបានរារាំង ហើយអ្នកធ្វើវាដោយខ្លួនឯង។ Project ចាស់មិនប្តូរទេ លុះត្រាតែថែម
+`--codex-hooks`។ មិនទាន់បានសាកក្នុង Codex ពិតទេ។
+
 ## 1.0.61 — 2026-12-21
 
 - **Skills in every AI app's folder.** `team.mjs skills`, `link-skill` and `doctor` now find a project's skills in every

@@ -1,6 +1,6 @@
 {
   "name": "agentic-harness",
-  "version": "1.0.61",
+  "version": "1.0.62",
   "private": true,
   "description": "Zero-dependency agentic workflow harness template (no packages to install)",
   "engines": {
@@ -21,6 +21,7 @@
     ".claude/commands/",
     ".claude/settings.json",
     ".agents/hooks.json",
+    ".codex/hooks.json",
     ".cursor/rules/harness.mdc",
     ".github/copilot-instructions.md",
     ".vscode/tasks.json",

@@ -2,7 +2,7 @@
 /**
  * install.mjs — copy this harness into another project, without overwriting that project's files.
  *
- *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--verbose]
+ *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--codex-hooks | --no-codex-hooks] [--verbose]
  *     no skills are installed: bring your own (.agents/skills/ or .claude/skills/) and link them with  node .harness/team.mjs link-skill
  *   node install.mjs --reset [/path/to/your/project] [--autonomous off]   (clean a "Use this template" copy)
  *
@@ -783,12 +783,51 @@ else {
   }
 }
 
+// Codex hooks (.codex/hooks.json): the session note and the harness guard (hook-guard.mjs --codex). New installs get them;
+// a project that already had the harness gets them only with --codex-hooks (its setup stays as it was). Codex runs project
+// hooks only after the person trusts them once (/hooks in Codex). Not yet tried in a real Codex session.
+let codexHooksWritten = false;
+{
+  const srcCodex = path.join(SRC, '.codex', 'hooks.json');
+  const dstCodex = path.join(target, '.codex', 'hooks.json');
+  const want = !ARGS.includes('--no-codex-hooks') && (preManifestVersion === null || ARGS.includes('--codex-hooks'));
+  if (fs.existsSync(srcCodex) && want) {
+    const srcObj = JSON.parse(fs.readFileSync(srcCodex, 'utf8'));
+    fs.mkdirSync(path.dirname(dstCodex), { recursive: true });
+    if (!fs.existsSync(dstCodex)) {
+      fs.writeFileSync(dstCodex, JSON.stringify(srcObj, null, 2) + '\n');
+      codexHooksWritten = true;
+      report.push('wrote  .codex/hooks.json (Codex session note + harness guard; Codex asks you to trust it once: /hooks)');
+    } else {
+      try {
+        const mine = JSON.parse(fs.readFileSync(dstCodex, 'utf8'));
+        if (JSON.stringify(mine).includes('hook-guard.mjs')) report.push('kept   .codex/hooks.json (harness hooks already present)');
+        else {
+          mine.hooks = mine.hooks && typeof mine.hooks === 'object' ? mine.hooks : {};
+          for (const [ev, groups] of Object.entries(srcObj.hooks)) mine.hooks[ev] = [...(Array.isArray(mine.hooks[ev]) ? mine.hooks[ev] : []), ...groups];
+          fs.writeFileSync(dstCodex, JSON.stringify(mine, null, 2) + '\n');
+          codexHooksWritten = true;
+          report.push('merged harness hooks into existing .codex/hooks.json (Codex asks you to trust them once: /hooks)');
+        }
+      } catch {
+        fs.writeFileSync(path.join(target, '.codex', 'hooks.harness.json'), JSON.stringify(srcObj, null, 2) + '\n');
+        report.push('! .codex/hooks.json is not valid JSON — wrote .codex/hooks.harness.json; merge it by hand');
+      }
+    }
+  } else if (fs.existsSync(dstCodex) && (() => { try { return fs.readFileSync(dstCodex, 'utf8').includes('hook-guard.mjs'); } catch { return false; } })()) {
+    report.push('kept   .codex/hooks.json (harness hooks already present)');
+  } else if (fs.existsSync(srcCodex) && !ARGS.includes('--no-codex-hooks') && !fs.existsSync(dstCodex)) {
+    report.push('note   Codex users: add the harness guard for Codex with  --codex-hooks  on this install command (new in 1.0.62)');
+  }
+}
+
 // In a PROJECT the harness core and runtime hook configs are read-only for Claude Code (people and agents use the harness,
 // they do not edit it; a fix belongs in the template). The template repository itself has no such rule, so maintainers can work on it.
 {
   const setPath = path.join(target, '.claude', 'settings.json');
   // Only Edit(path) rules exist for files: Claude Code applies them to every file-editing tool (Edit, Write, ...). A Write(path) rule is reported as invalid.
   const CORE_DENY = ['Edit(.harness/*.mjs)', 'Edit(.harness/lib/**)', 'Edit(.harness/MANIFEST.json)', 'Edit(.claude/settings.json)', 'Edit(.agents/hooks.json)'];
+  if (codexHooksWritten || (() => { try { return fs.readFileSync(path.join(target, '.codex', 'hooks.json'), 'utf8').includes('hook-guard.mjs'); } catch { return false; } })()) CORE_DENY.push('Edit(.codex/hooks.json)');
   try {
     const s = JSON.parse(fs.readFileSync(setPath, 'utf8'));
     s.permissions = s.permissions || {};

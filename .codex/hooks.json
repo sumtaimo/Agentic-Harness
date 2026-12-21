@@ -1,0 +1,30 @@
+{
+  "description": "agentic-harness: session note and the harness guard for Codex. Start Codex in the project folder.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .harness/hook-session.mjs",
+            "timeout": 15,
+            "statusMessage": "Reading the harness state"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .harness/hook-guard.mjs --codex",
+            "timeout": 10,
+            "statusMessage": "Harness guard"
+          }
+        ]
+      }
+    ]
+  }
+}

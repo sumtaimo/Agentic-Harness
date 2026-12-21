@@ -399,6 +399,21 @@ console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
     }
   }
 
+  // Codex (.codex/hooks.json, 1.0.62): checked only when present; new installs get it, older projects add it with --codex-hooks.
+  const codexHooks = path.join(ROOT, '.codex', 'hooks.json');
+  if (fs.existsSync(codexHooks)) {
+    try {
+      const h = JSON.parse(fs.readFileSync(codexHooks, 'utf8')).hooks || {};
+      const missingC = [];
+      if (!JSON.stringify(h.SessionStart || []).includes('hook-session.mjs')) missingC.push('SessionStart (hook-session.mjs)');
+      if (!JSON.stringify(h.PreToolUse || []).includes('hook-guard.mjs')) missingC.push('PreToolUse (hook-guard.mjs --codex)');
+      if (missingC.length) warn(`.codex/hooks.json is missing hook(s): ${missingC.join(', ')}. Re-install with --codex-hooks to restore the Codex guard.`);
+      else ok('.codex/hooks.json hooks set: SessionStart, PreToolUse (hook-guard.mjs --codex). Codex runs them once you trust them (/hooks in Codex); not yet tried in a real Codex session');
+    } catch (e) {
+      warn(`.codex/hooks.json is not valid JSON (${e.message}); Codex will not run the harness hooks`);
+    }
+  }
+
   // 2. Antigravity (.agents/hooks.json)
   const agyHooks = path.join(ROOT, '.agents', 'hooks.json');
   if (!fs.existsSync(agyHooks)) {
