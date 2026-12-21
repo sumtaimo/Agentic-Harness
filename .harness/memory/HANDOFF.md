@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-21T16:58:25.804Z","from":"cloud","to":"local","branch":"lab","head":"9625d0ef3ac371f09c59dbcb6492f281b4824fcb","host":"vm"} -->
-Written 2026-12-21 16:58 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-21T17:25:37.465Z","from":"cloud","to":"local","branch":"lab","head":"c645c51affadee2ff16a0d8f52afa67243cbabb7","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-21 17:25 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 9625d0ef3 (1 commit(s) NOT pushed to origin/lab)
+- Branch: lab at c645c51af (2 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Item 2 (HANDOFF/PLAN lines that contradict each other or git; newest evidence wins) as 1.0.64, then item 3 (context budget for session-start files) as 1.0.65. Owner's step: try 1.0.63 in a real project (a cloud thread with a browser criterion, then pickup + checked on the local machine).
+Owner's step: try 1.0.63-1.0.65 in a real project (Motion Builder: a cloud thread with a browser criterion, then pickup + checked on the local machine; plan.mjs check; memory.mjs budget). Next advisor round: the findings in the thread (rule lint for contradicting rules is my pick).
 
 ## Notes from the last agent
 
-1.0.63 on lab: evidence types (test/browser/human) in the done contract; cloud agents hand browser/human checks to HANDOFF.md, local side closes them with plan.mjs checked. test 281+20, audit 27. Release still 31fb7b7.
+1.0.63 evidence types, 1.0.64 freshness (newest evidence wins), 1.0.65 context budget + scoped rules, config memory.startupBudgetTokens 8000. test 283+20, audit 27. Release still 31fb7b7.
 
 ## Who does what
 
