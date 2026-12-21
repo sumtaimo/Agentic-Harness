@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-20T11:19:21.384Z","from":"cloud","to":"local","branch":"lab","head":"de9142b7d91d9d3b0a3a50685383194aaaa059a6","host":"vm"} -->
-Written 2026-12-20 11:19 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-21T05:20:31.844Z","from":"cloud","to":"local","branch":"lab","head":"ec4f5dab5d388a68e5f1a486e2447e4447003cb2","host":"vm"} -->
+Written 2026-12-21 05:20 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at de9142b7d (1 commit(s) NOT pushed to origin/lab)
+- Branch: lab at ec4f5dab5 (1 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try lab (1.0.56) in a real project, then git push origin lab:release. Optional: in Skill-Foundry apply patches-2026-12-20/skill-foundry/0001 (design-system 1.2.2, R6), record it fresh with node src/factory/live-evals.mjs design-system --run and the tokens-then-polish recipe, then push master.
+Owner: try lab (1.0.57) in a real project, then git push origin lab:release. Optional R6 in Skill-Foundry is unchanged (patches-2026-12-20/skill-foundry/).
 
 ## Notes from the last agent
 
-1.0.56 complete on lab: lenses, Antigravity reminder, loop check, --check-first, short AGENTS.md, R3 skill list cache, R8 advisor (config.advisor off by default). Tests 281+20, audit 27. R6 not pushed: Skill-Foundry gates need a fresh live recording that cannot be made from the cloud.
+1.0.57 on lab: done contract -> test traceability in verify and judge prompt, brief file list skips installed skill folders, doctor wording for a fresh git init. Tests 283+20, audit 27. Test prep skill context lives in a Claude Doc, not in the harness (owner's choice).
 
 ## Who does what
 
