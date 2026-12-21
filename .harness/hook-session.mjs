@@ -329,5 +329,11 @@ try {
   lines.push(agyMode
     ? '- To run work through the controller in Antigravity: start with `node .harness/visible.mjs brief --goal "<task>" --editor antigravity`, delegate via `visible.mjs assign`, verify via `visible.mjs verify`, and finish with `visible.mjs judge` / `visual attach` as required. Status: `node .harness/status.mjs`. Health: `node .harness/doctor.mjs`.'
     : '- To run work with visible named agents: use /harness:run <goal>. Autonomous: /harness:auto. Team: /harness:team. Status: /harness:status. Health check: /harness:doctor. Teach a rule: /harness:teach <rule>. Several sessions at once (Session A + up to 4 child sessions): /harness:sessions.');
+  if (process.env.HARNESS_BUDGET_PROBE !== '1') try { // context budget (1.0.65): one line when what an AI reads at session start has grown past the budget
+    const { startupBudget } = await import('./lib/context-budget.mjs');
+    const b = startupBudget({ sessionNote: lines.join('\n') });
+    if (b.over) lines.push(`- What an AI reads at session start is about ${b.tokens} tokens, over the budget of ${b.budget} (biggest: ${b.files.slice(0, 2).map((f) => f.name).join(', ')}). Long startup files are followed less well. Mention it once and offer to trim (node .harness/memory.mjs budget); never remove a rule the person taught without their yes.`);
+    else if (b.worker.cut) lines.push('- The memory sent to each harness worker is full, so part of it is left out. Offer to trim it once: node .harness/memory.mjs budget');
+  } catch { /* never block the session */ }
   emitSession(lines.join('\n'));
 } catch { if (agyMode) console.log('{}'); /* never block the session */ }

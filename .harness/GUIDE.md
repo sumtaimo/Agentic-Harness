@@ -146,6 +146,14 @@ contract, stay inside your scoped files, and **never** run `.harness/dispatch.mj
   If a local lesson proves valuable for everyone on the repo, promote it with `node .harness/memory.mjs promote <id>` (e.g. `L2`).
 - Retrieve relevant rules and task-ranked `auto-lessons.md` before non-trivial work via `node .harness/memory.mjs context --goal "<task>" --files "<paths>"`.
 - If a saved rule is wrong or outdated, remove it: `node .harness/memory.mjs forget L3` (or `forget-auto L2`).
+- **Scoped rules and the context budget.** A rule that holds in one area only gets a scope: `remember "<rule>" --when
+  "ui,motion"`, or later `scope L7 "ui,motion"` (`scope L7 --global` undoes it). It is saved as `{when: ui, motion}` before
+  the rule; worker prompts and `context --goal/--files` get it only when the goal or a file path mentions one of the words
+  (a chat AI that imports `lessons.md` still sees every rule, with its scope). `node .harness/memory.mjs budget` shows
+  about how many tokens an AI reads at session start (CLAUDE.md and its imports, AGENTS.md, profile, me, lessons, people,
+  HANDOFF, the session-start note) against `memory.startupBudgetTokens` (default 8000); `doctor` and session start warn
+  past it. When the worker memory (`memory.maxContextChars`) is full, the harness's own lessons are left out first and
+  the user's rules stay whole. Nothing is ever cut from a file: trimming is the person's choice.
 - **Never** store passwords, API keys, tokens or private personal data in memory or source diffs (`scanPatchSafety` blocks newly introduced secrets and merge conflict markers).
 - Memory is plain Markdown. It does not train or change any AI model; it works because every
   AI re-reads it (orchestrators/chats via this file and its 5 aligned rule pointers, harness workers via task-ranked prompt injection).
@@ -372,7 +380,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `AGENTS.md` · `.harness/GUIDE.md` | the short map every AI reads at the start · this full reference, opened by section (an install updates both while nobody edited them; an edited AGENTS.md is kept and the new text is written to an `AGENTS.new.md` file in the harness folder) |
 | `.harness/daemon.mjs` | the controller + live screen (HUD) |
 | `.harness/dispatch.mjs` | put a job in the inbox (`--help` for options) |
-| `.harness/memory.mjs` | remember / learn / promote / list / forget / forget-auto / context (`--goal`, `--files`) / sessions |
+| `.harness/memory.mjs` | remember (`--when` scope) / scope / learn / promote / list / forget / forget-auto / context (`--goal`, `--files`) / budget / sessions |
 | `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity) · current state |
 | `.harness/config.json` | engines, max cycles, timeouts, worktrees, auto git commit |
 | `.harness/memory/` | `profile.md` (shared project profile), `lessons.md`, `PLAN.md` / `ROADMAP.md` / `HANDOFF.md` (committed); `me.md` (each person's own profile and hats), `auto-lessons.md`, `sessions/` (git-ignored) |

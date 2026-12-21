@@ -340,6 +340,13 @@ else ok('memory/profile.md is filled in');
   }
 }
 if (!fs.existsSync(FILES.lessons)) note('memory/lessons.md is missing');
+try { // context budget (1.0.65): what an AI reads at session start (the session-start note is not counted here)
+  const { startupBudget } = await import('./lib/context-budget.mjs');
+  const b = startupBudget();
+  if (b.over) warn(`an AI reads about ${b.tokens} tokens at session start, over the budget of ${b.budget} (biggest: ${b.files.slice(0, 3).map((f) => f.name).join(', ')}). Long startup files are followed less well. See: node .harness/memory.mjs budget`);
+  else if (b.worker.cut) warn('the memory sent to each harness worker is full, so part of it is left out. See: node .harness/memory.mjs budget');
+  else ok(`context at session start: about ${b.tokens} of ${b.budget} tokens${b.rules.scoped ? `; ${b.rules.scoped} scoped rule(s) go only to matching tasks` : ''}`);
+} catch { /* the budget is a help, never a reason for doctor to fail */ }
 ok(`${listLessons(FILES.lessons).length} taught rule(s), ${listLessons(FILES.autoLessons).length} auto lesson(s)`);
 
 console.log('\nEditor & cross-tool rules');

@@ -2,7 +2,10 @@
 /**
  * .harness/memory.mjs — the harness "brain" (plain Markdown files in .harness/memory/).
  *
- *   node .harness/memory.mjs remember "..."      add a permanent shared rule (lessons.md, git-tracked)
+ *   node .harness/memory.mjs remember "..." [--when "ui,motion"]   add a permanent shared rule (lessons.md, git-tracked);
+ *                                                 --when: it applies only to tasks whose goal or files mention one of the words
+ *   node .harness/memory.mjs scope L7 "ui,motion"  give rule L7 a scope (or --global to make it apply everywhere again)
+ *   node .harness/memory.mjs budget              how much an AI reads at session start, against the budget  [--json]
  *   node .harness/memory.mjs learn "..."         save a local/technical lesson (auto-lessons.md, git-ignored)
  *   node .harness/memory.mjs promote L2          move auto-lesson L2 into shared lessons.md
  *   node .harness/memory.mjs list                show taught rules + auto lessons
@@ -23,21 +26,44 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DIRS, FILES, HATS, ensureDirs, loadConfig, remember, forget, promoteLesson, listLessons, memoryContext, helpIfAsked, readMe, writeMe, parseHats, meFile, readPeople, sharePerson, unsharePerson, meFromProfile } from './lib/common.mjs';
+import { DIRS, FILES, HATS, ensureDirs, loadConfig, remember, setLessonScope, scopeWords, forget, promoteLesson, listLessons, memoryContext, helpIfAsked, readMe, writeMe, parseHats, meFile, readPeople, sharePerson, unsharePerson, meFromProfile } from './lib/common.mjs';
 helpIfAsked(import.meta.url);
 
 ensureDirs();
 const [cmd, ...rest] = process.argv.slice(2);
-if (process.env.HARNESS_WORKER === '1' && (['remember', 'add', 'teach', 'learn', 'remember-auto', 'promote', 'forget', 'forget-auto'].includes(cmd) || (cmd === 'me' && ['set', 'share', 'unshare', 'from-profile'].includes(rest[0])))) {
+if (process.env.HARNESS_WORKER === '1' && (['remember', 'add', 'teach', 'scope', 'learn', 'remember-auto', 'promote', 'forget', 'forget-auto'].includes(cmd) || (cmd === 'me' && ['set', 'share', 'unshare', 'from-profile'].includes(rest[0])))) {
   console.error('Harness workers must not change the user memory.');
   process.exit(2);
 }
+const whenAt = rest.indexOf('--when');
+const when = whenAt > -1 ? String(rest[whenAt + 1] || '') : '';
+if (whenAt > -1) rest.splice(whenAt, 2);
 const text = rest.join(' ').trim();
 
 switch (cmd) {
   case 'remember': case 'add': case 'teach': {
-    const l = remember(text);
+    if (whenAt > -1 && !scopeWords(when).length) { console.error('Give the words after --when, e.g. --when "ui,motion" (the rule then applies only to tasks that mention one of them).'); process.exit(1); }
+    const words = scopeWords(when);
+    const l = remember(words.length ? `{when: ${words.join(', ')}} ${text}` : text);
     console.log(l.duplicate ? `Already remembered as ${l.id}: ${l.text}` : `Remembered ${l.id}: ${l.text}`);
+    break;
+  }
+  case 'scope': {
+    const [id, ...w] = rest;
+    if (!id || (!w.length && !rest.includes('--global'))) { console.error('Usage: node .harness/memory.mjs scope L7 "ui,motion"   (or: scope L7 --global)'); process.exit(1); }
+    const global = rest.includes('--global');
+    const l = setLessonScope(id, global ? '' : w.filter((x) => x !== '--global').join(','));
+    if (!l) { console.error(`No taught rule ${id} (node .harness/memory.mjs list).`); process.exit(1); }
+    console.log(global ? `${l.id} applies to every task again: ${l.text}` : `${l.id} now applies only to tasks whose goal or files mention: ${scopeWords(w.join(',')).join(', ')}.\n  ${l.text}`);
+    break;
+  }
+  case 'budget': {
+    const { startupBudget, budgetLines } = await import('./lib/context-budget.mjs');
+    const { spawnSync } = await import('node:child_process');
+    let sessionNote = '';
+    try { sessionNote = spawnSync(process.execPath, [path.join(path.dirname(FILES.config), 'hook-session.mjs'), '--no-fetch'], { encoding: 'utf8', input: '', timeout: 20000, env: { ...process.env, HARNESS_BUDGET_PROBE: '1' } }).stdout || ''; } catch { sessionNote = ''; }
+    const b = startupBudget({ sessionNote });
+    console.log(rest.includes('--json') ? JSON.stringify(b, null, 2) : budgetLines(b).join('\n'));
     break;
   }
   case 'learn': case 'remember-auto': {

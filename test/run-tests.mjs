@@ -8579,6 +8579,42 @@ await test('1.0.64 freshness: HANDOFF.md is checked against git and PLAN.md (com
   assert(/PLAN\.md marks P1 done, but it has an open fix from the user \(N9\)/.test(P(cloud, 'check').stdout), P(cloud, 'check').stdout);
 });
 
+await test('1.0.65 context budget: rules can be scoped (--when) and reach only matching tasks; the user\'s rules are kept whole when worker memory is full; memory.mjs budget, doctor and session start warn past the budget', async () => {
+  const d = sandbox();
+  const M = (...a) => node(d, ['.harness/memory.mjs', ...a]);
+  assert(/Remembered L1/.test(M('remember', 'Always answer in Khmer').stdout), 'global rule');
+  const r2 = M('remember', 'Use the brand easing curve for every animation', '--when', 'motion, UI');
+  assert(/Remembered L2: \{when: motion, ui\} Use the brand easing curve/.test(r2.stdout), r2.stdout + r2.stderr);
+  assert(M('remember', 'x', '--when', '').status === 1, '--when needs words');
+  assert(/L1 now applies only to tasks whose goal or files mention: docs/.test(M('scope', 'L1', 'docs').stdout), 'scope');
+  assert(/L1 applies to every task again: Always answer in Khmer/.test(M('scope', 'L1', '--global').stdout), 'global again');
+  assert(M('scope', 'L9', 'x').status === 1, 'no such rule');
+  const ctx = (goal, files = '') => M('context', '--goal', goal, ...(files ? ['--files', files] : [])).stdout;
+  assert(/Always answer in Khmer/.test(ctx('fix the invoice total')) && !/brand easing/.test(ctx('fix the invoice total')) && /1 more rule\(s\) apply only to other areas/.test(ctx('fix the invoice total')), ctx('fix the invoice total'));
+  assert(/brand easing/.test(ctx('add a fade', 'src/motion/fade.ts')) && /brand easing/.test(ctx('restyle the UI header')), 'matched by file path or goal');
+  assert(/brand easing/.test(M('context').stdout), 'no task given: every rule is shown');
+  // full worker memory: the harness's own lessons go first, the user's rules stay whole
+  const C = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'common.mjs')).href);
+  const cfgFull = { memory: { enabled: true, maxContextChars: 400, maxAutoLessons: 10, maxLessonLines: 50 } };
+  fs.writeFileSync(path.join(d, '.harness', 'memory', 'auto-lessons.md'), `# Auto lessons\n${Array.from({ length: 8 }, (_, i) => `- [L${i + 1}] (2026-12-01) an earlier run failed because of a long reason number ${i} that takes room`).join('\n')}\n`);
+  const full = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(pathToFileURL(path.join(d, '.harness', 'lib', 'common.mjs')).href)}).then((c) => console.log(c.memoryContext(${JSON.stringify(cfgFull)}, { query: { goal: 'fade', files: ['src/motion/a.ts'] } })))`], { cwd: d, env: { ...env, HARNESS_ROOT: d }, encoding: 'utf8' }).stdout;
+  assert(/Always answer in Khmer/.test(full) && /brand easing/.test(full) && /Lessons from earlier harness runs were left out/.test(full) && !/long reason number/.test(full), full);
+  assert(C.lessonApplies({ text: '{when: ui} x' }, { goal: 'billing', files: ['src/ui/a.css'] }) && !C.lessonApplies({ text: '{when: ui} x' }, { goal: 'billing', files: ['src/api.js'] }), 'lessonApplies');
+  // budget
+  const b = M('budget');
+  assert(b.status === 0 && /Read at session start: about [\d,]+ tokens \(budget 8,000/.test(b.stdout) && /AGENTS\.md|lessons\.md/.test(b.stdout) && /Rules the user taught: 2 \(1 scoped/.test(b.stdout) && !/Over budget/.test(b.stdout), b.stdout);
+  const j = JSON.parse(M('budget', '--json').stdout);
+  assert(j.tokens > 0 && j.files.some((f) => /session-start note/.test(f.name)), 'the session-start note is measured');
+  setCfg(d, { memory: { ...json(path.join(d, '.harness', 'config.json')).memory, startupBudgetTokens: 50 } });
+  const over = M('budget');
+  assert(/! Over budget by about/.test(over.stdout) && /memory\.mjs scope L7/.test(over.stdout) && /ask the person before removing a rule/.test(over.stdout), over.stdout);
+  const doc = node(d, ['.harness/doctor.mjs']);
+  assert(/an AI reads about \d+ tokens at session start, over the budget of 50/.test(doc.stdout), doc.stdout.split('\n').filter((l) => /context|budget/.test(l)).join('\n'));
+  const start = spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch'], { cwd: d, env: { ...env, HARNESS_ROOT: d }, encoding: 'utf8', input: '', timeout: 30000 }).stdout;
+  assert(/What an AI reads at session start is about \d+ tokens, over the budget of 50/.test(start) && /never remove a rule the person taught without their yes/.test(start), start.split('\n').filter((l) => /budget/.test(l)).join('\n'));
+  assert(node(d, ['.harness/memory.mjs', 'scope', 'L1', 'x'], { HARNESS_WORKER: '1' }).status === 2, 'workers cannot change rules');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

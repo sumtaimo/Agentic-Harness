@@ -10,6 +10,30 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.65 — 2026-12-21
+
+- **A context budget for what an AI reads at session start.** `node .harness/memory.mjs budget` shows about how many
+  tokens an AI reads before your first word (CLAUDE.md and what it imports, AGENTS.md, profile, me, lessons, people,
+  HANDOFF and the session-start note; other scripts such as Khmer or Korean are counted per character), the biggest files,
+  and how full each worker's memory is. Past the budget, `doctor` and session start say so once and suggest how to trim.
+  Long, piled-up instruction files are followed less well and cost every turn (Thoughtworks Technology Radar, "agent
+  instruction bloat"; ETH Zurich's study of AGENTS.md files; Vercel's compact AGENTS.md index). Nothing is ever cut from a
+  file, and a rule you taught is removed only with your yes.
+- **Rules for one area reach only the tasks that need them.** `memory.mjs remember "<rule>" --when "ui,motion"` (or
+  `memory.mjs scope L7 "ui,motion"` for a rule you already have; `--global` undoes it) saves it as `{when: ui, motion}`.
+  Worker prompts and `memory.mjs context --goal/--files` include it only when the goal or a file path mentions one of the
+  words; rules without a scope still go to every task, as before. A chat AI that imports `lessons.md` still sees every
+  rule, with its scope next to it.
+- **The user's rules are kept whole when worker memory is full.** Before, a memory block over `memory.maxContextChars` was
+  cut at the end; now the harness's own lessons are left out first (with a note saying so).
+- **Config:** a new setting `memory.startupBudgetTokens` (default 8000). It only decides when to warn; nothing else
+  changes. Existing projects keep their config.json and get the same default from the code; to stop the warning, raise
+  the number.
+
+**សង្ខេបជាភាសាខ្មែរ:** `memory.mjs budget` បង្ហាញថា AI អានប៉ុន្មាន token ពេលចាប់ផ្តើម session ហើយ doctor និង session start
+ព្រមានពេលលើស budget (8000 តាមលំនាំដើម)។ ច្បាប់សម្រាប់តែផ្នែកមួយ (`--when "ui,motion"`) ទៅដល់តែ task ដែលពាក់ព័ន្ធ។ ពេល memory
+របស់ worker ពេញ ច្បាប់របស់អ្នកនៅដដែល។ គ្មានអ្វីត្រូវបានលុបចេញពី file ទេ។
+
 ## 1.0.64 — 2026-12-21
 
 - **Newest evidence wins over an old note.** `plan.mjs pickup`, session start and the new `node .harness/plan.mjs check`

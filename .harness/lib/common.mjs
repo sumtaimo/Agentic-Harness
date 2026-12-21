@@ -1345,6 +1345,40 @@ export function remember(text, file = FILES.lessons) {
   return lesson;
 }
 
+// ───────────── scoped rules (1.0.65) ─────────────
+// A rule the user taught may say when it applies: "- [L7] (2026-12-21) {when: ui, motion} Use the brand easing curve."
+// A rule with no scope always applies. Worker prompts and memory.mjs context --goal/--files get the global rules and only
+// the scoped ones whose words appear in the task's goal or file paths, so a long rule list does not crowd every prompt.
+const SCOPE_RE = /^\{when:\s*([^}]*)\}\s*/i;
+export function lessonScope(text) {
+  const m = String(text || '').match(SCOPE_RE);
+  return m ? { when: m[1].split(',').map((w) => w.trim().toLowerCase()).filter(Boolean), rule: String(text).slice(m[0].length) } : { when: [], rule: String(text || '') };
+}
+export const scopeWords = (when) => String(when || '').split(',').map((w) => w.trim().toLowerCase().replace(/[{}]/g, '')).filter(Boolean).slice(0, 12);
+/** Does a scoped rule apply to this task? Each scope word is looked for in the goal and the file paths (case ignored). */
+export function lessonApplies(lesson, query = '') {
+  const { when } = lessonScope(lesson.text);
+  if (!when.length) return true;
+  if (!query) return true;
+  const hay = (typeof query === 'string' ? query : [query.goal, query.query, ...(query.files || []), query.error].filter(Boolean).join(' ')).toLowerCase();
+  if (!hay.trim()) return true;
+  return when.some((w) => hay.includes(w));
+}
+/** Set, change or remove (when = '') the scope of taught rule `id`. Returns the new lesson, or null when there is no such rule. */
+export function setLessonScope(id, when, file = FILES.lessons) {
+  const words = scopeWords(when);
+  let found = null;
+  const lines = readText(file).split('\n').map((line) => {
+    const m = line.match(LESSON_RE);
+    if (!m || m[1].toUpperCase() !== String(id).toUpperCase()) return line;
+    const rule = lessonScope(m[3]).rule;
+    found = { id: m[1], date: m[2], text: `${words.length ? `{when: ${words.join(', ')}} ` : ''}${rule}` };
+    return `- [${found.id}] (${found.date}) ${found.text}`;
+  });
+  if (found) fs.writeFileSync(file, lines.join('\n'));
+  return found;
+}
+
 export function forget(id, file = FILES.lessons) {
   const lines = readText(file).split('\n');
   const kept = lines.filter((line) => (line.match(LESSON_RE) || [])[1]?.toUpperCase() !== String(id).toUpperCase());
@@ -1951,18 +1985,24 @@ export function memoryContext(config, { skip = [], query = '' } = {}) {
 
   const seen = new Set();
   const fresh = (l) => { const k = norm(stripSeen(l.text)); if (seen.has(k)) return false; seen.add(k); return true; };
-  const taught = listLessons(FILES.lessons).filter(fresh).slice(-maxLines); // dedupe even if skipped,
+  const allTaught = listLessons(FILES.lessons).filter(fresh);
+  const taught = allTaught.filter((l) => lessonApplies(l, query)).slice(-maxLines); // dedupe even if skipped; scoped rules only when the task matches
+  const otherArea = allTaught.length - allTaught.filter((l) => lessonApplies(l, query)).length;
   const autoRoom = Math.max(0, Math.min(mem.maxAutoLessons ?? 10, maxLines - (skip.includes('lessons') ? 0 : taught.length)));
   const allAuto = listLessons(FILES.autoLessons).reverse().filter(fresh).reverse(); // newest kept if duplicate exists
   const auto = rankAutoLessons(allAuto, query, autoRoom);
 
-  if (taught.length && !skip.includes('lessons')) parts.push(`## Rules the user taught (always follow)\n${taught.map((l) => `- ${l.text}`).join('\n')}`);
+  if (taught.length && !skip.includes('lessons')) parts.push(`## Rules the user taught (always follow)\n${taught.map((l) => `- ${l.text}`).join('\n')}${otherArea ? `\n(${otherArea} more rule(s) apply only to other areas and are left out for this task.)` : ''}`);
   if (auto.length) parts.push(`## Lessons from earlier harness runs\n${auto.map((l) => `- ${l.text}`).join('\n')}`);
   if (skip.length) parts.push(`(Also follow the ${skip.join(' and ')} memory your engine already loaded from the project instruction file.)`);
 
   const max = mem.maxContextChars || 6000;
   let text = parts.join('\n\n');
-  if (text.length > max) text = `${text.slice(0, max)}\n…[memory truncated to ${max} chars]`;
+  if (text.length > max) {
+    // Cut the harness's own lessons first: the user's rules are kept whole while they fit (see memory.mjs budget).
+    const noAuto = parts.filter((x) => !x.startsWith('## Lessons from earlier harness runs')).join('\n\n');
+    text = noAuto.length <= max ? `${noAuto}\n\n(Lessons from earlier harness runs were left out: the memory budget of ${max} characters is full.)` : `${noAuto.slice(0, max)}\n…[memory truncated to ${max} chars: run node .harness/memory.mjs budget]`;
+  }
   return text;
 }
 
