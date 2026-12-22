@@ -936,9 +936,11 @@ console.log(`Installed the agentic harness into ${target}\n`);
   const GROUPS = [['.harness/', 'harness files in .harness/'], ['.claude/agents/', 'named agents in .claude/agents/'], ['.claude/commands/', 'slash commands in .claude/commands/']];
   const OWN = /^\.harness\/(config\.json|charter\.md|team\.json|backlog\.json)$/;
   const counts = new Map(); const firstAt = new Map(); const shown = [];
-  report.forEach((l) => {
+  const normReport = (l) => l.replace(/^((?:!\s+)?(?:wrote|updated|update|kept|added|merged)\s+)(\S+)/, (all, pre, p) => (path.isAbsolute(p) ? all : pre + p.replaceAll('\\', '/')));
+  report.forEach((raw) => {
+    const l = normReport(raw);
     const m = VERBOSE ? null : /^(wrote|updated|kept)\s+(\S+)(?: \(already existed\))?$/.exec(l);
-    const file = m ? m[2].replaceAll('\\', '/') : '';
+    const file = m ? m[2] : '';
     // The owner's own settings stay on their own line, so a re-install shows they were kept.
     const g = m && !OWN.test(file) && GROUPS.find(([pre]) => file.startsWith(pre));
     if (!g) { shown.push(l); return; }
