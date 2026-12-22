@@ -16,6 +16,16 @@ import { resolveStrictness, STRICTNESS_SUMMARY } from './lib/contract.mjs';
 import { reviewRules } from './lib/review-rules.mjs';
 import { appCanaryWord, hasCanary, APP_CANARY_QUESTION, APP_CANARY_CLIS, APP_CANARY_MANUAL } from './lib/canary.mjs';
 
+/** [major, minor, patch] from '<binary> --version', or null when the app is not installed or prints no version. */
+function cliVersion(binary) {
+  const bin = which(binary);
+  if (!bin) return null;
+  const win = needsWinShell(bin);
+  const r = spawnSync(win ? winCommandLine(bin, ['--version']) : bin, win ? [] : ['--version'], { encoding: 'utf8', timeout: 8000, shell: win });
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(`${r?.stdout || ''} ${r?.stderr || ''}`);
+  return m ? m.slice(1, 4).map(Number) : null;
+}
+
 ensureDirs();
 const ok = (m) => console.log(`  ✔ ${m}`);
 let warnings = 0; let notes = 0;
@@ -427,6 +437,13 @@ console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
       if (!JSON.stringify(hooks.Stop || []).includes('hook-stop.mjs')) missingH.push('Stop (hook-stop.mjs)');
       if (missingH.length) warn(`.claude/settings.json is missing hook(s): ${missingH.join(', ')}. Re-install from the template to restore runtime guards.`);
       else ok('.claude/settings.json hooks active: SessionStart, PreToolUse (hook-guard.mjs), Stop (hook-stop.mjs)');
+      // 1.0.73: Claude Code 2.1.295+ can block a step when the guard cannot run at all (node missing, a timeout).
+      const cg = (hooks.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
+      if (cg.length && cg.every((x) => x.onFailure === 'block')) ok('Claude Code guard fails closed: onFailure is "block" (needs Claude Code 2.1.295 or newer)');
+      else if (cg.length) {
+        const v = cliVersion('claude');
+        if (v && (v[0] > 2 || (v[0] === 2 && (v[1] > 1 || (v[1] === 1 && v[2] >= 295))))) note(`your Claude Code ${v.join('.')} can block a step when the harness guard cannot run at all (node missing, stuck). To turn it on for Claude Code and Codex: add --guard-on-failure block to the install command (npx github:sumtaimo/Agentic-Harness#release . --guard-on-failure block). Teammates on an older Claude Code: check that it still starts.`);
+      }
       if (!isTemplate && fs.existsSync(path.join(ROOT, '.harness', 'MANIFEST.json'))) {
         const deny = s.permissions?.deny || [];
         const needDeny = ['Edit(.harness/*.mjs)', 'Edit(.harness/lib/**)', 'Edit(.claude/settings.json)', 'Edit(.agents/hooks.json)'];
@@ -452,11 +469,8 @@ console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
       const guards = (h.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
       if (guards.length && guards.every((x) => x.onFailure === 'block')) ok('Codex guard fails closed: onFailure is "block" (needs Codex 0.173 or newer)');
       else if (guards.length) {
-        const bin = which('codex');
-        const r = bin ? spawnSync(needsWinShell(bin) ? winCommandLine(bin, ['--version']) : bin, needsWinShell(bin) ? [] : ['--version'], { encoding: 'utf8', timeout: 8000, shell: needsWinShell(bin) }) : null;
-        const m = /(\d+)\.(\d+)\.(\d+)/.exec(`${r?.stdout || ''} ${r?.stderr || ''}`);
-        const newEnough = m && (Number(m[1]) > 0 || Number(m[2]) >= 173);
-        if (newEnough) note(`your Codex ${m[0]} can block a step when the harness guard cannot run at all (node missing, a timeout). To turn it on, add --codex-on-failure block to the install command (npx github:sumtaimo/Agentic-Harness#release . --codex-on-failure block). Teammates on an older Codex: check that it still starts.`);
+        const v = cliVersion('codex');
+        if (v && (v[0] > 0 || v[1] >= 173)) note(`your Codex ${v.join('.')} can block a step when the harness guard cannot run at all (node missing, a timeout). To turn it on, add --codex-on-failure block to the install command (npx github:sumtaimo/Agentic-Harness#release . --codex-on-failure block). Teammates on an older Codex: check that it still starts.`);
       }
     } catch (e) {
       warn(`.codex/hooks.json is not valid JSON (${e.message}); Codex will not run the harness hooks`);

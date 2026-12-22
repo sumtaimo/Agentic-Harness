@@ -2,7 +2,7 @@
 /**
  * install.mjs — copy this harness into another project, without overwriting that project's files.
  *
- *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--codex-hooks | --no-codex-hooks] [--codex-on-failure block|continue] [--verbose]
+ *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--codex-hooks | --no-codex-hooks] [--codex-on-failure | --guard-on-failure block|continue] [--verbose]
  *     no skills are installed: bring your own (.agents/skills/ or .claude/skills/) and link them with  node .harness/team.mjs link-skill
  *   node install.mjs --reset [/path/to/your/project] [--autonomous off]   (clean a "Use this template" copy)
  *
@@ -26,7 +26,7 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const ARGS = process.argv.slice(2);
 const VERBOSE = ARGS.includes('--verbose');
 const RESET = ARGS.includes('--reset');
-const positional = ARGS.filter((a, i) => !a.startsWith('--') && !['--autonomous', '--codex-on-failure'].includes(ARGS[i - 1]));
+const positional = ARGS.filter((a, i) => !a.startsWith('--') && !['--autonomous', '--codex-on-failure', '--guard-on-failure'].includes(ARGS[i - 1]));
 const target = (positional[0] || (RESET ? '.' : '')) && path.resolve(positional[0] || '.');
 if (!target) { console.error('Usage: node install.mjs /path/to/your/project [--autonomous off]\n       node install.mjs --reset [/path/to/your/project] [--autonomous off]'); process.exit(1); }
 if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) { console.error(`Not a folder: ${target}`); process.exit(1); }
@@ -839,25 +839,29 @@ let codexHooksWritten = false;
   }
 }
 
-// --codex-on-failure block|continue (1.0.71, R11): Codex 0.173 and newer can block a step when a hook cannot run at all (node
-// missing, a timeout), which the guard itself cannot catch. Older Codex versions do not document the field, and the hooks
-// file is shared with teammates, so it is set only on request; doctor suggests it when the local Codex is new enough.
+// --guard-on-failure block|continue (1.0.73) and --codex-on-failure block|continue (1.0.71, R11, Codex only): the guard
+// blocks when it breaks inside node, but only the app itself can block when the guard cannot run at all (node missing,
+// a timeout). Claude Code 2.1.295+ and Codex 0.173+ read "onFailure": "block" on a command hook. Set only on request: the
+// hook files are shared with teammates whose app may be older; doctor suggests it when the app on this machine is new enough.
 {
-  const i = ARGS.indexOf('--codex-on-failure');
-  const val = i >= 0 ? String(ARGS[i + 1] || '').toLowerCase() : '';
-  const dstCodex = path.join(target, '.codex', 'hooks.json');
-  if (i >= 0 && !['block', 'continue'].includes(val)) report.push('! --codex-on-failure needs "block" or "continue"; nothing changed');
-  else if (i >= 0) {
-    let h = null; try { h = JSON.parse(fs.readFileSync(dstCodex, 'utf8')); } catch { /* none or broken */ }
+  const pick = (flag) => { const i = ARGS.indexOf(flag); return i >= 0 ? String(ARGS[i + 1] || '').toLowerCase() : null; };
+  const all = pick('--guard-on-failure'); const codexOnly = pick('--codex-on-failure');
+  const flag = all !== null ? '--guard-on-failure' : '--codex-on-failure';
+  const jobs = all !== null ? [['Claude Code', path.join(target, '.claude', 'settings.json'), all], ['Codex', path.join(target, '.codex', 'hooks.json'), all]]
+    : codexOnly !== null ? [['Codex', path.join(target, '.codex', 'hooks.json'), codexOnly]] : [];
+  for (const [app, file, val] of jobs) {
+    const rel = path.relative(target, file).replaceAll('\\', '/');
+    if (!['block', 'continue'].includes(val)) { report.push(`! ${flag} needs "block" or "continue"; ${rel} not changed`); continue; }
+    let h = null; try { h = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none or broken */ }
     const handlers = (h?.hooks?.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
-    if (!handlers.length) report.push('! --codex-on-failure: no harness guard in .codex/hooks.json (add it with --codex-hooks); nothing changed');
-    else {
-      for (const x of handlers) { if (val === 'block') x.onFailure = 'block'; else delete x.onFailure; }
-      fs.writeFileSync(dstCodex, JSON.stringify(h, null, 2) + '\n');
-      report.push(val === 'block'
-        ? 'set    .codex/hooks.json onFailure: block on the harness guard (Codex 0.173+; Codex asks you to trust the changed hook once: /hooks. Undo: --codex-on-failure continue)'
-        : 'set    .codex/hooks.json guard back to the Codex default (a guard that cannot run lets the step through)');
+    if (!handlers.length) { if (h || app === 'Codex' && all === null) report.push(`! ${flag}: no harness guard in ${rel}${app === 'Codex' ? ' (add it with --codex-hooks)' : ''}; nothing changed there`); continue; }
+    for (const x of handlers) {
+      if (val === 'block') { x.onFailure = 'block'; if (app === 'Claude Code' && x.timeout === undefined) x.timeout = 30; } else delete x.onFailure;
     }
+    fs.writeFileSync(file, JSON.stringify(h, null, 2) + '\n');
+    report.push(val === 'block'
+      ? `set    ${rel} onFailure: block on the harness guard (${app === 'Codex' ? 'Codex 0.173+; Codex asks you to trust the changed hook once: /hooks' : 'Claude Code 2.1.295+; a 30 s timeout so a stuck guard blocks soon'}. Undo: ${flag} continue)`
+      : `set    ${rel} guard back to the ${app} default (a guard that cannot run lets the step through)`);
   }
 }
 

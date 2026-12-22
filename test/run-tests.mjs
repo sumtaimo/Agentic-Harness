@@ -8848,5 +8848,31 @@ await test('1.0.72 R12 canaries: each lead prompt asks for its own check word; v
   for (const x of [proj, bin]) fs.rmSync(x, { recursive: true, force: true });
 });
 
+await test('1.0.73 --guard-on-failure block sets onFailure on the Claude Code guard (with a 30 s timeout) and the Codex guard; continue removes it; doctor reads it and suggests it only on Claude Code 2.1.295+', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-guard-fail-'));
+  const inst = (...a) => spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign', ...a], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(inst().status === 0);
+  const guards = (rel) => json(path.join(d, rel)).hooks.PreToolUse.flatMap((g) => g.hooks).filter((x) => /hook-guard/.test(x.command));
+  const on = inst('--guard-on-failure', 'block');
+  assert(on.status === 0 && !fs.existsSync(path.join(d, 'block')), on.stdout + on.stderr);
+  const cg = guards('.claude/settings.json');
+  assert(cg.length === 1 && cg[0].onFailure === 'block' && cg[0].timeout === 30 && guards('.codex/hooks.json')[0].onFailure === 'block', JSON.stringify(cg));
+  assert(/\.claude\/settings\.json onFailure: block on the harness guard \(Claude Code 2\.1\.295\+/.test(on.stdout) && /\.codex\/hooks\.json onFailure: block/.test(on.stdout), on.stdout);
+  const again = inst();
+  assert(guards('.claude/settings.json')[0].onFailure === 'block', 'a plain update keeps it: ' + again.stdout);
+  assert(/Claude Code guard fails closed: onFailure is "block"/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor reads it');
+  const off = inst('--guard-on-failure', 'continue');
+  assert(off.status === 0 && !('onFailure' in guards('.claude/settings.json')[0]) && !('onFailure' in guards('.codex/hooks.json')[0]), off.stdout);
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-fake-claude-'));
+  const fake = (v) => { if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@echo ${v} (Claude Code)\r\n`); else { fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${v} (Claude Code)"\n`); fs.chmodSync(path.join(bin, 'claude'), 0o755); } };
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const doc = () => node(d, ['.harness/doctor.mjs'], { [pathKey]: `${bin}${path.delimiter}${env[pathKey]}` }).stdout;
+  fake('2.1.355');
+  assert(/your Claude Code 2\.1\.355 can block a step when the harness guard cannot run/.test(doc()), 'new enough: suggested');
+  fake('2.1.290');
+  assert(!/your Claude Code .* can block a step/.test(doc()), 'older: not suggested');
+  for (const x of [d, bin]) fs.rmSync(x, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -10,6 +10,22 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.73 — 2026-12-22
+
+- **New, opt-in: `--guard-on-failure block`** on the install command does for Claude Code what 1.0.71 did for Codex: it
+  sets `"onFailure": "block"` on the harness guard in `.claude/settings.json` (and in `.codex/hooks.json`), so Claude
+  Code 2.1.295 or newer blocks a step when the guard cannot run at all (node missing, a hang), instead of letting it
+  through. It also gives the Claude Code guard a 30-second timeout, so a stuck guard blocks soon rather than after
+  Claude Code's default of 10 minutes. `--guard-on-failure continue` undoes it; `--codex-on-failure` still works for
+  Codex alone. `doctor` says when it is on, and suggests it when the Claude Code on your machine is 2.1.295 or newer.
+- Why opt-in and not the default: the field is documented by Claude Code (code.claude.com/docs/en/hooks, "Requires
+  Claude Code v2.1.295 or later"), but what an older Claude Code does with it is not, and `.claude/settings.json` also
+  holds the deny rules. My pick is to make it the default once a real project shows an older version still starts.
+- Who is affected: nobody until they use the flag. No config or permission change.
+
+**សង្ខេបជាភាសាខ្មែរ:** `--guard-on-failure block` ធ្វើឲ្យ Claude Code (2.1.295 ឡើងទៅ) និង Codex ទប់ជំហាន ពេល guard មិនអាចដំណើរការ
+សោះ (គ្មាន node ឬគាំង) ហើយ guard របស់ Claude Code មាន timeout 30 វិនាទី។ វាជាជម្រើស មិនមែន default ទេ។ doctor ប្រាប់ពេល app របស់អ្នកថ្មីគ្រប់គ្រាន់។
+
 ## 1.0.72 — 2026-12-22
 
 - **Canaries: a cheap sign that an agent skipped its instructions.** Every lead prompt (editor flow) and worker prompt
