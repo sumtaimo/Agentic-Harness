@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * .harness/hook-guard.mjs — Multi-editor PreToolUse guard (Claude Code `.claude/settings.json` & Antigravity `.agents/hooks.json`).
+ * .harness/hook-guard.mjs — Multi-editor PreToolUse guard (Claude Code and Cursor `.claude/settings.json`, Codex `.codex/hooks.json`, Antigravity `.agents/hooks.json`).
  * Blocks unsafe actions BEFORE they happen, instead of only reverting them afterwards.
  *
  *   Protocols supported:
@@ -94,7 +94,7 @@ const { readCharter, matchesAny, leadOwns, isTestFilePath, caseInsensitiveFs, pr
 const { VISIBLE_TERMINAL, insideTargets } = handoff;
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.log('hook-guard.mjs — PreToolUse guard for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json). Reads a tool call JSON on stdin.\nBlocks: edits to .env*, .git/**, .harness/releases/**, charter forbiddenPaths, harness core + hook configs in installed projects; Controller-First Gate (active delegated visible.mjs run + assigned files); headless worker read-only/scope bounds; shell-write bypasses; git reset --hard, git clean -f, force/protected pushes, charter forbiddenTools (rm -rf, npm publish, git remote); plus Antigravity force_ask parity for human-approval commands.');
+  console.log('hook-guard.mjs — PreToolUse guard for Claude Code (.claude/settings.json; Cursor runs the same hooks), Codex (.codex/hooks.json, --codex) and Antigravity (.agents/hooks.json, --agy). Reads a tool call JSON on stdin.\nBlocks: edits to .env*, .git/**, .harness/releases/**, charter forbiddenPaths, harness core + hook configs in installed projects; Controller-First Gate (active delegated visible.mjs run + assigned files); headless worker read-only/scope bounds; shell-write bypasses; git reset --hard, git clean -f, force/protected pushes, charter forbiddenTools (rm -rf, npm publish, git remote); plus Antigravity force_ask parity for human-approval commands.');
   process.exit(0);
 }
 

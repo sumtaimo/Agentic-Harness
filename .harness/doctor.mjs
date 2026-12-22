@@ -434,7 +434,7 @@ function hooksSwitchedOff(root, projectSettings = null, { home = os.homedir(), e
   return out;
 }
 
-console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
+console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)');
 {
   // 1. Claude Code (.claude/settings.json)
   const claudeSet = path.join(ROOT, '.claude', 'settings.json');
