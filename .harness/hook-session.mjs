@@ -331,7 +331,7 @@ try {
     : '- To run work with visible named agents: use /harness:run <goal>. Autonomous: /harness:auto. Team: /harness:team. Status: /harness:status. Health check: /harness:doctor. Teach a rule: /harness:teach <rule>. Several sessions at once (Session A + up to 4 child sessions): /harness:sessions.');
   try { // rule lint (1.0.66)
     const { lintRules } = await import('./lib/rule-lint.mjs');
-    const issues = lintRules().filter((i) => i.kind !== 'duplicate');
+    const issues = lintRules().filter((i) => i.kind !== 'duplicate' && !i.hint);
     if (issues.length) lines.push(`- ${issues.length} rule(s) the person taught need a look (${issues[0].text.slice(0, 200)}${issues.length > 1 ? ' …' : ''}). Until they answer, the newer rule wins. Ask them once; change or forget a rule only with their yes (node .harness/memory.mjs lint).`);
   } catch { /* never block the session */ }
   if (process.env.HARNESS_BUDGET_PROBE !== '1') try { // context budget (1.0.65): one line when what an AI reads at session start has grown past the budget

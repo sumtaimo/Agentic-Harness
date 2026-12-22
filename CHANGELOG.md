@@ -10,6 +10,23 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.69 — 2026-12-22
+
+- **Wording hints for the rules you teach.** `node .harness/memory.mjs lint` and `remember` now also hint when a rule is
+  written in a way agents follow less often: a rule that starts with a condition ("If you add a function, add a test")
+  was followed less than the same rule written directly in every tool and model pair where wording made a difference
+  (arXiv 2611.04367, Nov 2026); the hint offers a direct wording, or `memory.mjs scope L7 "<area>"` when the condition
+  is an area of work. A rule that leans on capitals ("IMPORTANT", "MUST"), "be extra careful" or "!!!" gets a hint too:
+  emphasis does not make current agents follow a rule more and can make them over-apply it (Anthropic, "Unhobbling agent
+  harnesses", Dec 2026); a rule that must never break is better as a check (charter, test or hook). Hints are optional
+  and marked `~`; `doctor` and session start do not count them, and only the person rewords a rule.
+- **The harness's own instructions follow the same advice.** Two capital-letter boosters in `.harness/GUIDE.md` became
+  plain words, and a test keeps capital boosters out of AGENTS.md, GUIDE.md, the roles, the editor agents and commands.
+- Who is affected: projects with taught rules (`lessons.md`). Reports only; no config, permission or hook change.
+
+**សង្ខេបជាភាសាខ្មែរ:** `memory.mjs lint` និង `remember` ប្រាប់ (ជាការណែនាំ មិនមែនការព្រមាន) ពេលច្បាប់ចាប់ផ្តើមដោយលក្ខខណ្ឌ ("If …, …") ឬប្រើអក្សរធំ
+ដូចជា IMPORTANT/MUST ដើម្បីសង្កត់ធ្ងន់ ព្រោះ agent ធ្វើតាមច្បាប់បែបនេះតិចជាង។ មានតែអ្នកទេដែលប្តូរពាក្យច្បាប់។
+
 ## 1.0.68 — 2026-12-22
 
 - **One file for review rules: `REVIEW.md`.** The harness reviewer (and its lenses, the security reviewer and the

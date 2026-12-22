@@ -50,7 +50,7 @@ switch (cmd) {
     if (!l.duplicate) {
       try { // a new rule that clashes with an older one is said at once, while the person is still here to answer
         const { lintRules } = await import('./lib/rule-lint.mjs');
-        for (const i of lintRules().filter((x) => x.ids.includes(l.id))) console.log(`! ${i.text}`);
+        for (const i of lintRules().filter((x) => x.ids.includes(l.id))) console.log(`${i.hint ? '~' : '!'} ${i.text}`);
       } catch { /* the lint is a help, never a reason to fail */ }
     }
     break;

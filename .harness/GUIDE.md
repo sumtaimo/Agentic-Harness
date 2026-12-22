@@ -50,7 +50,7 @@ The harness is a background controller that runs AI coding agents (Claude Code, 
     - `lead-dev` / workers: Scoped implementation strictly inside assigned file paths; in team/hierarchy/visible runs, never create, edit, or delete test files (`tests/**`, `test/**`, `__tests__/**`, `*.test.*`, `*.spec.*`).
   - **Autopilot Mode (`npm run auto`):** Executes backlog tasks autonomously onto branch `uat` ONLY—never `main` or `prod`.
 - **Per-Person State Isolation:** Keep `.agent-state/`, `.env`, and active local run artifacts in `.gitignore` so teammates never collide in Git.
-- **Hard Governance Gate:** NEVER push to `origin/uat`, `main`, or `prod`, run `git reset --hard`, or deploy without explicit in-chat Product Owner confirmation.
+- **Hard Governance Gate:** never push to `origin/uat`, `main`, or `prod`, run `git reset --hard`, or deploy without explicit in-chat Product Owner confirmation.
 
 ---
 
@@ -78,7 +78,7 @@ The harness is a background controller that runs AI coding agents (Claude Code, 
 
 ## Core Architecture Mandate: Lightweight Native Harness (Modern Standard)
 
-Every AI agent working in or extending this repository MUST follow the **Lightweight Native Harness** philosophy:
+Every AI agent working in or extending this repository follows the **Lightweight Native Harness** philosophy:
 1. **No bloated legacy frameworks:** Never introduce heavy, outdated agent frameworks or dependencies (e.g. CrewAI, AutoGPT, LangChain wrappers). This template is strictly **zero-dependency Node.js standard library**, CLI/stdio-based, and model-independent.
 2. **Dynamic 4-Mode Execution (Right-Sizing):**
    - **Normal / Direct Mode** (`npm run run`): Default for 1–2 files or bug fixes. 1 worker, no planner overhead, ~80% token savings.
@@ -159,6 +159,10 @@ contract, stay inside your scoped files, and **never** run `.harness/dispatch.mj
   person's `me.md`, a rule naming a file that is gone, and a "never edit `path`" rule the charter does not enforce yet
   (the owner can add the path to `forbiddenPaths`, so the guard blocks it). Until the person answers, the newer rule wins;
   a rule is changed or forgotten only with their yes. Rules scoped to different areas never clash.
+- **Wording hints.** `lint` and `remember` also hint (never warn) when a rule starts with a condition ("If you …, …"),
+  which agents follow less often than a direct instruction (better: a direct wording, or `memory.mjs scope L7 "area"`
+  when the condition is an area), or leans on capitals and "be extra careful" for emphasis (better: plain words, and a
+  check in the charter, a test or a hook for what must never break). `doctor` and session start leave hints out.
 - **Never** store passwords, API keys, tokens or private personal data in memory or source diffs (`scanPatchSafety` blocks newly introduced secrets and merge conflict markers).
 - Memory is plain Markdown. It does not train or change any AI model; it works because every
   AI re-reads it (orchestrators/chats via this file and its 5 aligned rule pointers, harness workers via task-ranked prompt injection).

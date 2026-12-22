@@ -69,10 +69,38 @@ export function lintRules({ lessons = listLessons(FILES.lessons), me = (() => { 
     const open = paths.filter((t) => !covered(t));
     if (open.length) out.push({ kind: 'could-be-check', ids: [l.id], text: `${l.id} forbids changing ${open.map((t) => `\`${t}\``).join(', ')}, but only as a sentence an AI can miss. The guard can enforce it: the owner adds ${open.length > 1 ? 'them' : 'it'} to "forbiddenPaths" in .harness/charter.md (harness agents are then blocked; ask the owner first).` });
   }
+  out.push(...wordingHints(lessons));
+  return out;
+}
+
+// Wording (1.0.69). Two ways of writing a rule that agents follow less often, found with plain code:
+//  - a conditional rule ("If you add a function, then …") was followed less than the same rule written as a direct
+//    instruction in every harness/model pair where wording mattered (arXiv 2611.04367, Nov 2026); in the harness a
+//    condition that names an area is better as a scope (`memory.mjs scope L7 "area"`), which also keeps the rule out
+//    of tasks it does not concern;
+//  - effort boosters (IMPORTANT, MUST, CRITICAL in capitals, "be extra careful", "!!!") add no compliance on current
+//    models and can make them over-apply a rule (Anthropic, "Unhobbling agent harnesses", Dec 2026); a rule that truly
+//    must hold is better as a check (charter, test, hook).
+// These are hints, never errors: shown at `remember` and `lint`, not counted by doctor or session start.
+export const WORDING_KINDS = ['wording-conditional', 'wording-booster'];
+const CONDITIONAL_RE = /^(?:if|when|whenever|in case)\b[^.!?]{3,}?(?:,|\bthen\b)/i;
+const BOOSTER_RE = /\b(?:IMPORTANT|CRITICAL|CRUCIAL|MUST|NEVER|ALWAYS|MANDATORY|ABSOLUTELY|REQUIRED)\b|\b(?:[Bb]e|[Ss]tay) (?:extra|very|super|especially|really) careful\b|!{2,}/;
+export function wordingHints(lessons = []) {
+  const out = [];
+  for (const l of lessons) {
+    const rule = lessonScope(l.text).rule.trim();
+    const booster = rule.match(BOOSTER_RE);
+    if (CONDITIONAL_RE.test(rule)) out.push({ kind: 'wording-conditional', ids: [l.id], hint: true, text: `${l.id} ("${short(l.text)}") starts with a condition. Agents follow "If … then …" rules less often than direct ones. Offer the person a direct wording; if the condition is an area of work, scope it instead: node .harness/memory.mjs scope ${l.id} "<area>".` });
+    if (booster) out.push({ kind: 'wording-booster', ids: [l.id], hint: true, text: `${l.id} ("${short(l.text)}") uses "${booster[0]}" for emphasis. Capitals and "be extra careful" do not make current agents follow a rule more, and can make them over-apply it. Offer plain words; if it must never be broken, a check (charter, test or hook) enforces it.` });
+  }
   return out;
 }
 
 export function lintLines(issues = lintRules()) {
   if (!issues.length) return [];
-  return [`Rules the user taught: ${issues.length} thing(s) to check (only the person changes a rule):`, ...issues.map((i) => `  ! ${i.text}`)];
+  const real = issues.filter((i) => !i.hint); const hints = issues.filter((i) => i.hint);
+  return [
+    ...(real.length ? [`Rules the user taught: ${real.length} thing(s) to check (only the person changes a rule):`, ...real.map((i) => `  ! ${i.text}`)] : []),
+    ...(hints.length ? [`Wording hints (${hints.length}; optional, only the person rewords a rule):`, ...hints.map((i) => `  ~ ${i.text}`)] : [])
+  ];
 }

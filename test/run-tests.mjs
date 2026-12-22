@@ -8704,6 +8704,33 @@ await test('1.0.68 REVIEW.md: the reviewer reads the committed root file (with @
 });
 
 
+await test('1.0.69 rule wording hints: a conditional rule ("If …, …") and capital-letter boosters are hinted at remember and lint, never counted by doctor or session start; plain rules get no hint', async () => {
+  const R = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'rule-lint.mjs')).href);
+  const kinds = (texts) => R.wordingHints(texts.map((text, i) => ({ id: `L${i + 1}`, text }))).map((h) => `${h.kind}:${h.ids[0]}`).join(' ');
+  assert(kinds(['If you add a function, add a test for it']) === 'wording-conditional:L1', 'if …,');
+  assert(kinds(['When the change touches UI then attach a screenshot']) === 'wording-conditional:L1', 'when … then');
+  assert(kinds(['{when: ui} If you change a page, attach a screenshot']).startsWith('wording-conditional'), 'a scoped rule is still read by its words');
+  assert(kinds(['IMPORTANT: run npm test before a push', 'Be extra careful with migrations', 'Use pnpm!!']) === 'wording-booster:L1 wording-booster:L2 wording-booster:L3', 'boosters');
+  assert(kinds(['Always run npm test before a push', 'Before a push, run npm test', 'Never commit the .env file', 'Answer in Khmer', 'Add a test for each new function']) === '', 'plain rules (sentence-case Always and Never too) get no hint');
+  assert(R.wordingHints([{ id: 'L1', text: 'If you add a function, add a test' }])[0].text.includes('node .harness/memory.mjs scope L1 "<area>"'), 'it suggests a scope');
+  const d = sandbox();
+  const M = (...a) => node(d, ['.harness/memory.mjs', ...a]);
+  const r = M('remember', 'If you add an API route, add an integration test');
+  assert(r.status === 0 && /~ L\d+ .*starts with a condition/.test(r.stdout), r.stdout);
+  const lint = M('lint');
+  assert(/Wording hints \(1; optional/.test(lint.stdout) && !/thing\(s\) to check \(only/.test(lint.stdout), lint.stdout);
+  assert(!/thing\(s\) to check in the rules you taught/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor does not count hints');
+  const start = spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch'], { cwd: d, env: { ...env, HARNESS_ROOT: d }, encoding: 'utf8', input: '', timeout: 30000 }).stdout;
+  assert(!/need a look/.test(start), 'session start does not count hints');
+});
+
+await test('1.0.69 the harness\'s own instructions use no capital-letter effort boosters (IMPORTANT, MUST, NEVER …) in AGENTS.md, GUIDE.md, roles, editor agents and commands', () => {
+  const files = ['AGENTS.md', '.harness/GUIDE.md', ...fs.readdirSync(path.join(REPO, '.harness', 'roles')).map((f) => `.harness/roles/${f}`), ...fs.readdirSync(path.join(REPO, '.claude', 'agents')).map((f) => `.claude/agents/${f}`), '.claude/commands/harness.md', ...fs.readdirSync(path.join(REPO, '.claude', 'commands', 'harness')).map((f) => `.claude/commands/harness/${f}`)];
+  const hits = files.flatMap((f) => fs.readFileSync(path.join(REPO, f), 'utf8').split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => /\b(?:IMPORTANT|CRITICAL|CRUCIAL|MUST|NEVER|ALWAYS|MANDATORY|ABSOLUTELY)\b/.test(l.replace(/`[^`]*`/g, ''))));
+  assert(!hits.length, hits.map(([f, n, l]) => `${f}:${n}: ${l.slice(0, 120)}`).join('\n'));
+});
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
