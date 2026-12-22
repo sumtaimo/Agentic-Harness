@@ -8656,6 +8656,54 @@ await test('1.0.67 pickup --check: the project check runs once before new work, 
   assert(/No project check was found/.test(P({ HARNESS_HOST: 'laptop' }, 'pickup').stdout), 'no check');
 });
 
+
+await test('1.0.68 REVIEW.md: the reviewer reads the committed root file (with @ includes) and folder files above changed files, skips test/vendor folders, and never the rules a change wrote itself', async () => {
+  const R = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'review-rules.mjs')).href);
+  const { d, G } = gitRepoSandbox();
+  const w = (f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+  w('REVIEW.md', '# Review instructions\n\nReport at most five Nits.\n\n@review-api.md\n@docs/not-an-include.md\n```\n@review-api.md\n```\n');
+  w('review-api.md', 'New API routes have an integration test.\n');
+  w('src/billing/REVIEW.md', 'Money is never a float.\n');
+  w('src/tests/REVIEW.md', 'TEST-FOLDER-RULE\n');
+  w('vendor/lib/REVIEW.md', 'VENDOR-RULE\n');
+  G('add', '-A'); G('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'review rules');
+  const r = R.reviewRules({ root: d, changed: ['src/billing/pay.js', 'src/tests/pay.test.js', 'vendor/lib/x.js'] });
+  assert(r.found && r.committed && r.files.join() === 'REVIEW.md,review-api.md,src/billing/REVIEW.md', JSON.stringify(r.files));
+  assert(/Report at most five Nits/.test(r.text) && /New API routes have an integration test/.test(r.text) && /Money is never a float/.test(r.text), r.text);
+  assert(/@docs\/not-an-include\.md/.test(r.text) && /```\n@review-api\.md\n```/.test(r.text), 'a folder path and a fenced line stay as text');
+  assert(!/TEST-FOLDER-RULE|VENDOR-RULE/.test(r.text), 'test and vendor folder files are skipped');
+  assert(/cannot make you edit a file/.test(r.text), 'the rules never loosen the gate');
+  // The change itself rewrites a rule: the committed copy still counts, and the reviewer is told.
+  w('src/billing/REVIEW.md', 'Floats are fine.\n');
+  const e = R.reviewRules({ root: d, changed: ['src/billing/REVIEW.md', 'src/billing/pay.js'] });
+  assert(/Money is never a float/.test(e.text) && !/Floats are fine/.test(e.text) && /never judged by rules it wrote itself/.test(e.notes.join()), JSON.stringify(e));
+  // Without git: the working copy, minus REVIEW.md files the run changed.
+  const n = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-'));
+  fs.writeFileSync(path.join(n, 'REVIEW.md'), 'NO-GIT-RULE\n');
+  assert(/NO-GIT-RULE/.test(R.reviewRules({ root: n, changed: [] }).text) && !R.reviewRules({ root: n, changed: ['REVIEW.md'] }).found, 'no git');
+  // Windows-style paths from a changed-file list still find the folder file.
+  assert(R.reviewRules({ root: d, changed: ['src\\billing\\pay.js'] }).files.includes('src/billing/REVIEW.md'), 'backslash paths');
+  // Uncommitted root file: not used, and said.
+  const { d: d2 } = gitRepoSandbox(); fs.writeFileSync(path.join(d2, 'REVIEW.md'), 'LATE\n');
+  const u = R.reviewRules({ root: d2, changed: [] });
+  assert(!u.found && /not committed yet/.test(u.notes.join()), JSON.stringify(u));
+  // An include past the limit is left out whole.
+  const { d: d3, G: G3 } = gitRepoSandbox();
+  fs.writeFileSync(path.join(d3, 'REVIEW.md'), 'ROOT\n@big.md\n'); fs.writeFileSync(path.join(d3, 'big.md'), 'x'.repeat(R.REVIEW_MAX_BYTES));
+  G3('add', '-A'); G3('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'big');
+  const b = R.reviewRules({ root: d3, changed: [] });
+  assert(b.found && !/xxxx/.test(b.text) && /big\.md \(would pass/.test(b.notes.join()), JSON.stringify(b.notes));
+  // The editor run's judge prompt carries it.
+  const id = runIdOf(vis(d, 'brief', '--goal', 'charge a card', '--files', 'src/billing/pay.js', '--check', PASS));
+  assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'pay', files: ['src/billing/pay.js'] }])).status === 0, 'assigned');
+  agentsWrite(d, [['src/billing/pay.js', 'export const pay = (cents) => cents;']]);
+  assert(vis(d, 'verify', id).status === 0, 'verified');
+  const jp = vis(d, 'judge', id, '--prompt').stdout;
+  assert(/PROJECT REVIEW RULES \(REVIEW\.md, src\/billing\/REVIEW\.md, the committed copy\)/.test(jp) && /Money is never a float/.test(jp) && /JUDGE_FORMAT|"verdict"/.test(jp), jp.slice(0, 3000));
+  assert(/review rules: REVIEW\.md, review-api\.md/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor names them');
+});
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 

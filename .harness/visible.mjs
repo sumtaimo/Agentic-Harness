@@ -47,6 +47,7 @@ plainUserFileErrors(); // a hand-edited JSON file with a typo gets one clear mes
 helpIfAsked(import.meta.url);
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
+import { reviewRules } from './lib/review-rules.mjs';
 import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, traceContract, CONTRACT_VERDICT_FORMAT, evidenceNeeds, evidenceLines, evidenceMissing, browserAvailability, testsNaming } from './lib/contract.mjs';
 import { loadPlan, currentStep, handOffChecks, doneChecksFor, closeHandoffChecks } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
@@ -980,8 +981,15 @@ function judgePrompt(run, { agent = 'reviewer', lens = '' } = {}) {
     `Changed files (read each one and its git diff):\n${files.map((f) => `- ${f}`).join('\n') || '- (see git diff)'}`,
     `The controller's check passed: ${run.check?.cmd || '(none)'}. A passing check is not proof that the change is good.`,
     focus,
+    reviewRulesBlock(run, files),
     run.doneContract?.criteria?.length && agent === 'reviewer' && !lens ? `${formatContract(run.doneContract, { heading: 'Done contract (answer every criterion):' }).join('\n')}${run.lastVerify?.contractTrace?.length ? `\n${run.lastVerify.contractTrace.join('\n')}` : ''}\n${CONTRACT_VERDICT_FORMAT}` : '',
     JUDGE_FORMAT].filter(Boolean).join('\n\n');
+}
+
+/** The project's REVIEW.md rules for this run's changed files, from the commit the run started from (1.0.68). */
+function reviewRulesBlock(run, files) {
+  const r = reviewRules({ root: ROOT, changed: files, ref: run.baseline?.head || 'HEAD' });
+  return [r.text, ...r.notes.map((n) => `Note on review rules: ${n}`)].filter(Boolean).join('\n\n');
 }
 
 /** A run is DONE once the judge (when required) approved and the visual gate (when UI changed) is open: close the backlog item and drop the baseline copy. */

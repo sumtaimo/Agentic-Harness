@@ -13,6 +13,7 @@ import { ROOT, FILES, DIRS, ensureDirs, loadConfig, resolveProfile, engineUsable
 helpIfAsked(import.meta.url);
 import { SKILL_MATCH, SKILL_SCHEMA_MAX, unsupportedSkillPointers, readCharter, loadRoles, loadSkills, skillRulesNotGranted, skillToolsFor, readBacklog, backlogCounts, validateBacklog, listReleases, loadTeam, validateTeam, syncAgents, planScopeAdaptation } from './lib/governance.mjs';
 import { resolveStrictness, STRICTNESS_SUMMARY } from './lib/contract.mjs';
+import { reviewRules } from './lib/review-rules.mjs';
 
 ensureDirs();
 const ok = (m) => console.log(`  ✔ ${m}`);
@@ -262,6 +263,7 @@ console.log('\nAgent team (hierarchy: orchestrator → leads → workers)');
         }
       }
       { const st = resolveStrictness(config); if (st.note) warn(st.note); else ok(`strictness: ${st.level}${st.source === 'default' ? ' (default)' : ''} — ${STRICTNESS_SUMMARY[st.level]}; scope, verify, charter and memory safety never relax`); }
+      { const rr = reviewRules({ root: ROOT }); if (rr.found) ok(`review rules: ${rr.files.join(', ')} (the harness reviewer reads the committed copy, as Claude Code's Code Review does)`); for (const n of rr.notes) note(n); }
       ok(`workflow: human → controller → orchestrator (editor session) → named agents → controller verify → report. Autonomous mode: ${charter.autonomous ? 'ON' : 'off'} (${charter.autonomous ? 'acts on READY tasks; plans new ones only once the charter objectives are filled in' : 'set "- autonomous: on" in charter.md to enable'})`);
     }
   }

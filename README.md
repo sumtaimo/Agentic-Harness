@@ -818,7 +818,7 @@ The harness connects to any CLI-driven AI engine (Claude, Codex, Antigravity, lo
 ## Roles on the team
 
 <!-- docs-drift:ignore -->
-Orchestrator (plans) → leads: `lead-ba` (specs, `docs/**`), `lead-dev` (code, `src/**`), `lead-qa` (tests: `tests/**`, `test/**`, `__tests__/**`, `src/**/*.test.*`, `src/**/*.spec.*`), `lead-ux` (UX/UI style files `src/**/*.css`, `*.scss`, `*.less`, and UX specs `docs/ux/**/*.md`). Every file has exactly one owner (see `.harness/team.json`). After the check passes, the read-only `reviewer` (checking root-cause fixes & anti-cheating) and `security` (for input, auth, files, network, or dependencies) audit the change and report findings; they never edit.
+Orchestrator (plans) → leads: `lead-ba` (specs, `docs/**`), `lead-dev` (code, `src/**`), `lead-qa` (tests: `tests/**`, `test/**`, `__tests__/**`, `src/**/*.test.*`, `src/**/*.spec.*`), `lead-ux` (UX/UI style files `src/**/*.css`, `*.scss`, `*.less`, and UX specs `docs/ux/**/*.md`). Every file has exactly one owner (see `.harness/team.json`). After the check passes, the read-only `reviewer` (checking root-cause fixes & anti-cheating) and `security` (for input, auth, files, network, or dependencies) audit the change and report findings; they never edit. A committed `REVIEW.md` (the file Claude Code's Code Review also reads) tells them what your project wants flagged, at what severity, and what to skip.
 
 ### Built-in Tools & Governance Highlights
 - **Interactive Launcher & Dashboard:** `npm start` (`node .harness/start.mjs`, `--summary`), `node .harness/hook-session.mjs --brief` (4–8 line status), `npm run ui` (`node .harness/ui.mjs`, read-only local web dashboard on `127.0.0.1`), and `npm run usage` (`node .harness/usage.mjs`, with ≥80% daily quota warnings).

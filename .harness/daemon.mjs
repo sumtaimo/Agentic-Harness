@@ -53,6 +53,7 @@ import {
 import { syncVisibleRunAfterDaemon } from './lib/handoff.mjs';
 import { findFeature, expandPrompt, normalizeExpansion, saveDraft, markFeatureError, plannerSkills } from './lib/feature.mjs';
 import { findHunt, huntPrompt, normalizeFindings, saveHunt, markHuntError } from './lib/hunt.mjs';
+import { reviewRules } from './lib/review-rules.mjs';
 import { UNTRUSTED_CONTENT_RULE, injectionHoldReason, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, reviewPolicy, isReviewableFile, isUiFile, scanAddedInjection, fitPrompt, DEFAULT_MAX_PROMPT_CHARS } from './lib/guard.mjs';
 
 const execAsync = promisify(exec);
@@ -1423,6 +1424,7 @@ async function runJudgeGate(plan, task, cycle, gitCtx) {
   const planted = scanAddedInjection(addedByFile(change.diff));
   if (planted.length) logTelemetry('PLANTED_INSTRUCTION_WARNING', planted.join('; '), { taskId: plan.taskId });
   const role = loadRoles().REVIEWER || {};
+  const rules = reviewRules({ root: ROOT, changed: change.files, ref: gitCtx?.baseSha || 'HEAD' });
   const prompt = [
     '[HARNESS JUDGE]',
     `[ROLE PERSONA — REVIEWER]:\n${role.mission || 'Independent read-only code reviewer.'}`,
@@ -1434,6 +1436,8 @@ async function runJudgeGate(plan, task, cycle, gitCtx) {
     `[CHECK]: ${plan.verifyCmd} → passed`,
     `[DONE vs GOOD — read by reference, ignore lines that still say (fill me)]: to score intentFit read docs/foundation/product.md and docs/foundation/domain.md if they exist${ui ? '; this change touches UI, so also read docs/foundation/brand.md and score craft against its "Never do this (Anti-patterns)"' : ''}. Then answer "doneVsGood" in your verdict.`,
     `[CHANGED FILES]: ${change.files.join(', ')}`,
+    rules.text ? `[PROJECT REVIEW RULES]:\n${rules.text}` : '',
+    rules.notes.length ? `[NOTE ON REVIEW RULES]: ${rules.notes.join(' ')}` : '',
     planted.length ? `[POSSIBLE PLANTED INSTRUCTIONS — check them]:\n${planted.map((p) => `- ${p}`).join('\n')}` : '',
     `[DIFF]:\n${clipErrorTrace(change.diff || '(no diff available: read the changed files)', 24000)}`,
     `[YOUR VERDICT]:\n${JUDGE_FORMAT}`

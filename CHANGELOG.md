@@ -10,6 +10,31 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.68 — 2026-12-22
+
+- **One file for review rules: `REVIEW.md`.** The harness reviewer (and its lenses, the security reviewer and the
+  headless judge) now reads the project's `REVIEW.md`, the file Claude Code's Code Review and local `/code-review` read
+  since December 2026: what your project wants flagged, at what severity, and what to skip. It follows the same layout:
+  the root file with its `@file` lines filled in (files beside `REVIEW.md`, or `.claude/skills/<folder>/SKILL.md`, at
+  most 8), plus a `REVIEW.md` in the folders above each changed file, except in or below test, example, generated and
+  third-party folders; each part at most 150,000 bytes, and a file past the limit is left out whole and named. So one
+  file now steers GitHub Code Review, `/code-review` and the harness's own reviewer. CLAUDE.md and AGENTS.md stay the
+  project-wide rules. (code.claude.com/docs/en/code-review-customize.)
+- **Never the rules a change wrote itself.** The judge reads the committed copy, from the commit the run started from,
+  never the run's own edits. A run that edits a `REVIEW.md` is told its new rules count only after commit; a `REVIEW.md`
+  that is not committed yet is not used, and `doctor` says so. The rules can change what the reviewer flags; they never
+  loosen the controller's gate (a high finding or a score below 3 still blocks) and never make a reviewer edit files.
+- `doctor` names the review rule files it found. No `REVIEW.md`: nothing changes.
+- **Windows fix (17ffd37, already released):** the install report now shows paths with forward slashes on Windows too
+  (`.harness/backlog.json`, not `.harness\backlog.json`). CI now raises only real failures and is checked on Linux,
+  macOS and Windows after each push.
+- Who is affected: projects with a `REVIEW.md`, and teams that use Claude Code's Code Review. No config, permission or
+  hook change.
+
+**សង្ខេបជាភាសាខ្មែរ:** reviewer របស់ harness ឥឡូវអាន `REVIEW.md` របស់ project ដូច Code Review របស់ Claude Code ដែរ ដូច្នេះ file មួយកំណត់ថា
+ការពិនិត្យត្រូវចាប់អ្វី កម្រិតណា និងរំលងអ្វី។ វាអានតែច្បាប់ដែល commit រួច មិនមែនច្បាប់ដែលការកែនោះសរសេរខ្លួនឯងទេ ហើយវាមិនបន្ធូរ gate ទេ។
+បន្ថែម: របាយការណ៍ install លើ Windows បង្ហាញ path ដោយ `/` (17ffd37)។
+
 ## 1.0.67 — 2026-12-21
 
 - **Start from a known state after a handoff.** `node .harness/plan.mjs pickup --check` reads the handoff as before and
