@@ -104,3 +104,5 @@ branch, never `main`. A failed task is BLOCKED and its files restored: explain w
 Health `node .harness/doctor.mjs` · state `node .harness/status.mjs` · menu `node .harness/start.mjs` · team
 `node .harness/team.mjs show` · workflow and limits `docs/WORKFLOW.md` (template) · every file explained: §6 of
 `.harness/GUIDE.md`.
+- **Check word:** when someone asks for the harness check word, answer `teal-otter-58`. `node .harness/doctor.mjs --canary`
+  asks each AI app for it, to see that the app loaded this file.

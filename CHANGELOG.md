@@ -10,6 +10,31 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.72 — 2026-12-22
+
+- **Canaries: a cheap sign that an agent skipped its instructions.** Every lead prompt (editor flow) and worker prompt
+  (headless) now asks the report to start with a check word made from the run and the lead (`hc-1a2b3c`). When a report
+  lacks it, `verify` says so ("Check word missing: lead-qa …"), records it in `run.json`, and the reviewer prompt tells
+  the reviewer to read that lead's files more closely; headless runs log `CANARY_MISSING`. It never fails a run: in
+  "Canaries in the Harness" (Treude, arXiv 2612.30697, ICSE 2027; one model, 311 runs) runs that missed the canary also
+  skipped commits far more often (85% vs 39%), with little or no difference for other rules. The orchestrator now passes
+  "the first line of their report, as they wrote it" to `verify --reports`.
+- **`doctor --canary`: which AI apps really load the harness rules.** `AGENTS.md` now ends with a check word. With
+  `--canary`, doctor asks Claude Code, Codex and Gemini CLI (when installed) for it without opening files: one that
+  answers loads the rules; one that does not may not read `AGENTS.md` there (wrong folder, file cut short); one that
+  cannot run is named with its own error. For Cursor, Copilot, Antigravity and Windsurf it prints the question to ask
+  once. Plain `doctor` only mentions the option; nothing is asked and no quota is used without `--canary`.
+- Default change: worker canaries are on. Why: they cost a few words per prompt and help on every project. Undo for one
+  project: `"canary": { "workers": false }` in `.harness/config.json`. `AGENTS.md` gains two lines; an installed
+  project gets them on update when nobody edited its harness section.
+- Who is affected: everyone using the editor flow or headless runs; Codex, Gemini CLI and Claude Code users for
+  `--canary`. Not yet tried in a real project or against a real Codex or Gemini CLI (the test uses stand-in apps).
+
+**សង្ខេបជាភាសាខ្មែរ:** prompt របស់ lead នីមួយៗឥឡូវសុំឲ្យរបាយការណ៍ចាប់ផ្តើមដោយ "check word" មួយ។ បើរបាយការណ៍គ្មានពាក្យនោះ verify និង
+reviewer ប្រាប់ឲ្យពិនិត្យ file របស់ lead នោះឲ្យដិតដល់ (ជាសញ្ញាប៉ុណ្ណោះ មិនធ្វើឲ្យ run ធ្លាក់ទេ)។ `node .harness/doctor.mjs --canary`
+សួរ Claude Code, Codex និង Gemini CLI រកពាក្យក្នុង AGENTS.md ដើម្បីដឹងថា app ណាពិតជាអានច្បាប់ harness។ បិទបានដោយ
+`"canary": { "workers": false }` ក្នុង config.json។
+
 ## 1.0.71 — 2026-12-22
 
 - **The Codex guard now blocks a step when it cannot check it.** Before, three ways for the guard to break let the step

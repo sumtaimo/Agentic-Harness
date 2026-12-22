@@ -48,6 +48,7 @@ helpIfAsked(import.meta.url);
 import { adviseTeam, adviseAfterVerify, formatAdvice } from './lib/advisor.mjs';
 import { isPlainPerson } from './lib/simple.mjs';
 import { reviewRules } from './lib/review-rules.mjs';
+import { canaryWord, canaryInstruction, missingCanaries, workerCanaryOn, canaryNote } from './lib/canary.mjs';
 import { resolveStrictness, strictnessRules, STRICTNESS_SUMMARY, contractPrompt, parseContract, formatContract, contractForLead, checkContractAnswer, traceContract, CONTRACT_VERDICT_FORMAT, evidenceNeeds, evidenceLines, evidenceMissing, browserAvailability, testsNaming } from './lib/contract.mjs';
 import { loadPlan, currentStep, handOffChecks, doneChecksFor, closeHandoffChecks } from './lib/plan.mjs';
 import { readCharter, loadRoles, loadSkills, matchSkills, loadTeam, validateTeam, validateDelegation, matchesAny, withinAll, readBacklog, writeBacklog, updateBacklogItem, nextReady, leadOwns, editorModelFor, runsNode, ENGINE_SCRIPTS, isTestFilePath, auditPatchSignals, scanPatchSafety, diskCaseTarget } from './lib/governance.mjs';
@@ -185,7 +186,7 @@ function leadPrompt(run, lead, a, roles, skills) {
     sk.length ? `\nMandatory skill rules for you (use only the skills listed here; run a skill's engine/*.mjs script only if your role may run node${runsNode(role) ? ', which yours may' : ', which yours may not: report that step for DEV_ENGINEER instead'}):\n${sk.map((s) => `### ${s.name}\n${s.body}`).join('\n\n')}` : '',
     memory ? `\nRules the user taught (follow them):\n${memory}` : '',
     (role.allowedTools || []).some((r) => /^Bash\((npm|node)/.test(r)) ? `\nYou may check your work with \`npm test\`${runsNode(role) ? ` or \`node --test\`, and run ${ENGINE_SCRIPTS}` : ''}; do not run other commands.` : '\nYou have no shell; use the file tools only.',
-    '\nWhen done, reply with a short report (at most 5 lines): files changed, what you did, what you checked, anything you assumed that the orchestrator or another lead must know, anything unresolved. Do not claim you tested something you did not run.'
+    `\nWhen done, reply with a short report (at most 5 lines): files changed, what you did, what you checked, anything you assumed that the orchestrator or another lead must know, anything unresolved. Do not claim you tested something you did not run.${workerCanaryOn(config) ? ` ${canaryInstruction(canaryWord(run.id, lead.id))}` : ''}`
   ].filter(Boolean).join('\n');
 }
 
@@ -220,6 +221,7 @@ function reportText(run, v) {
   if (v.patchSafety?.blocking?.length) L.push('', 'Safety gate BLOCKED (remove secrets/conflict markers before passing verify):', ...v.patchSafety.blocking.map((s) => `  ✖ ${s}`));
   if (v.patchSafety?.warnings?.length) L.push('', 'Safety warnings (non-blocking):', ...v.patchSafety.warnings.map((w) => `  ⚠ ${w}`));
   if (v.attributionWarnings?.length) L.push('', 'Edit attribution warnings (recorded by PreToolUse hook):', ...v.attributionWarnings.map((w) => `  ⚠ ${w}`));
+  if (v.canaryMissing?.length) L.push('', `⚠ Check word missing: ${canaryNote(v.canaryMissing)}`);
   if (v.antiCheatSignals?.length) L.push('', 'Anti-cheat & root-cause signals:', ...v.antiCheatSignals.map((s) => `  ⚠ ${s}`));
   if (v.status !== 'PASSED' && v.diagnosis?.headline) L.push('', 'Failure diagnosis:', ...formatDiagnosis(v.diagnosis).split('\n').map((l) => `  ${l}`));
   if (v.status !== 'PASSED' && /^FAIL/.test(v.checkResult || '') && run.baselineCheck?.ok === false) L.push('', '⚠ This check was ALREADY FAILING before the agents changed anything (brief --check-first). Compare the failure above with the one recorded then before sending it back to a lead.');
@@ -399,7 +401,7 @@ function brief() {
     console.log("\nBugfix workflow (Red-Green option): assign lead-qa and lead-dev in ONE assign call (run lead-qa first [Red] to confirm the bug test fails, then run lead-dev [Green] before verify) — or run two separate brief runs — and require Symptom / Root Cause / Blast Radius in lead-dev's report.");
   }
   if (compact) { if (memory) console.log(`\nRules the user taught:\n${memory}`); return run; }
-  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n${strict.rules.contract !== 'off' ? `  0. Agree the done contract with the read-only reviewer first (see "Done contract" above)${strict.rules.contract === 'required' ? '; assign refuses without it' : ''}.\n` : ''}  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n     On Windows PowerShell (it strips JSON quotes): save the JSON as .harness/visible/${id}/plan.json and add --file .harness/visible/${id}/plan.json (or pipe it with --stdin).\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<their one-line report>"}'   (or --reports-file .harness/visible/${id}/reports.json / --stdin; add --screenshot <png> --note "…" when UI changed)\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
+  console.log(`\nHow to proceed, as the orchestrator (you only plan; the agents do the work):\n${strict.rules.contract !== 'off' ? `  0. Agree the done contract with the read-only reviewer first (see "Done contract" above)${strict.rules.contract === 'required' ? '; assign refuses without it' : ''}.\n` : ''}  1. Decide which lead gets which files. Write the delegation as JSON:\n     {"interfaceContract":"exact names/signatures/formats the agents share","assignments":[{"lead":"lead-dev","goal":"…","files":["src/x.js"]}]}\n  2. Validate it: node .harness/visible.mjs assign ${id} '<json>'   (it prints each agent's ready-made prompt)\n     On Windows PowerShell (it strips JSON quotes): save the JSON as .harness/visible/${id}/plan.json and add --file .harness/visible/${id}/plan.json (or pipe it with --stdin).\n  3. Start ALL assigned agents in ONE message with the Agent tool (subagent_type = the lead's id) so they run in parallel and are visible.\n  4. When they have reported: node .harness/visible.mjs verify ${id} --reports '{"lead-dev":"<the first line of their report, as they wrote it>"}'   (or --reports-file .harness/visible/${id}/reports.json / --stdin; add --screenshot <png> --note "…" when UI changed)\n  5. If code changed after PASSED: run read-only reviewer (Done vs Good) -> visible.mjs judge; if UI changed, attach screenshots (visual attach) or have the human run visual confirm in a terminal; then report to the human in plain words.`);
   if (memory) console.log(`\nRules the user taught:\n${memory}`);
   if (repoMap) console.log(`\nRepo summary:\n${repoMap}`);
   console.log(`\nProject files (first ${listed.files.length}${listed.hidden ? `; ${listed.hidden} image/media/archive file(s) not listed` : ''}):\n${listed.files.join('\n') || '(empty project)'}`);
@@ -456,7 +458,7 @@ function quick() {
   const a = spawnSync(process.execPath, [self, 'assign', id, '--stdin', ...pass('--editor')], { cwd: ROOT, encoding: 'utf8', input: JSON.stringify(plan), maxBuffer: 32 * 1024 * 1024 });
   process.stdout.write(`\n${a.stdout || ''}`); process.stderr.write(a.stderr || '');
   if (a.status !== 0) die(`quick: the run ${id} was created but assign failed (above). Fix it and run: node .harness/visible.mjs assign ${id} --file .harness/visible/${id}/plan.json`, a.status ?? 1);
-  console.log(`QUICK RUN READY: ${id}. When ${leadId} has reported: node .harness/visible.mjs verify ${id} --reports '{"${leadId}":"<one-line report>"}'   (PowerShell: save it as .harness/visible/${id}/reports.json and use --reports-file .harness/visible/${id}/reports.json)`);
+  console.log(`QUICK RUN READY: ${id}. When ${leadId} has reported: node .harness/visible.mjs verify ${id} --reports '{"${leadId}":"<the first line of its report, as written>"}'   (PowerShell: save it as .harness/visible/${id}/reports.json and use --reports-file .harness/visible/${id}/reports.json)`);
 }
 
 /** The current PLAN.md step's "you will see" part (simple mode), or ''. */
@@ -706,6 +708,8 @@ function verify() {
       attributionWarnings.push(`Assigned lead(s) changed files but had no report in --reports: ${missingReports.join(', ')}`);
     }
   }
+  // Worker canary (1.0.72, R12): a report without its check word is a sign the lead may have skipped other instructions.
+  const canaryMissing = workerCanaryOn(config) ? missingCanaries(run.id, reports) : [];
   const checksPassed = !violations.length && check.ok && !safety.blocked;
   // Done contract → tests: which "test" criteria a test changed in this run names (C1, C2…), shown to the human and the judge.
   // Under strictness strict (the owner's choice) it is a gate: a "test" criterion that no changed test names fails verify.
@@ -788,6 +792,7 @@ function verify() {
     check: check.text,
     antiCheatSignals: audit.signals,
     ...(attributionWarnings.length ? { attributionWarnings } : {}),
+    ...(canaryMissing.length ? { canaryMissing } : {}),
     patchSafety: { blocking: safety.blocking, warnings: safety.warnings },
     plantedInstructions: planted,
     changed: cleanChanged.slice(0, 200),
@@ -815,6 +820,7 @@ function verify() {
     testsDeleted,
     antiCheatSignals: audit.signals,
     attributionWarnings,
+    canaryMissing,
     patchSafety: { blocking: safety.blocking, warnings: [...safety.warnings, ...planted] },
     diagnosis,
     headMoved: headMoved ? { from: run.baseline.head.slice(0, 7), to: headNow.slice(0, 7) } : null
@@ -980,6 +986,7 @@ function judgePrompt(run, { agent = 'reviewer', lens = '' } = {}) {
     run.acceptanceCriteria?.length ? `Acceptance criteria:\n${run.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
     `Changed files (read each one and its git diff):\n${files.map((f) => `- ${f}`).join('\n') || '- (see git diff)'}`,
     `The controller's check passed: ${run.check?.cmd || '(none)'}. A passing check is not proof that the change is good.`,
+    run.lastVerify?.canaryMissing?.length ? `Look closer: ${canaryNote(run.lastVerify.canaryMissing)}` : '',
     focus,
     reviewRulesBlock(run, files),
     run.doneContract?.criteria?.length && agent === 'reviewer' && !lens ? `${formatContract(run.doneContract, { heading: 'Done contract (answer every criterion):' }).join('\n')}${run.lastVerify?.contractTrace?.length ? `\n${run.lastVerify.contractTrace.join('\n')}` : ''}\n${CONTRACT_VERDICT_FORMAT}` : '',

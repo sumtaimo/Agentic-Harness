@@ -8795,6 +8795,58 @@ await test('1.0.70 update clean-up: a core file the harness no longer ships is r
   assert(third.status === 0 && !/removed \.harness\/lib/.test(third.stdout), 'a second update removes nothing more:\n' + third.stdout);
 });
 
+
+
+await test('1.0.72 R12 canaries: each lead prompt asks for its own check word; verify and the reviewer flag a report without it (a sign, not a failure); config can turn it off; AGENTS.md holds the app check word; doctor --canary asks each installed app', async () => {
+  const C = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'canary.mjs')).href);
+  const w = C.canaryWord('V-1', 'lead-dev');
+  assert(/^hc-[0-9a-f]{6}$/.test(w) && w === C.canaryWord('V-1', 'lead-dev') && w !== C.canaryWord('V-1', 'lead-qa') && w !== C.canaryWord('V-2', 'lead-dev'), w);
+  assert(C.missingCanaries('V-1', { 'lead-dev': `${w.toUpperCase()} changed src/a.js`, 'lead-qa': 'added tests', 'lead-ux': '' }).join() === 'lead-qa', 'only a present report without its word counts');
+  assert(C.workerCanaryOn({}) && !C.workerCanaryOn({ canary: { workers: false } }), 'on unless turned off');
+  const word = C.appCanaryWord(fs.readFileSync(path.join(REPO, 'AGENTS.md'), 'utf8'));
+  assert(/^[a-z0-9-]{4,40}$/.test(word), `AGENTS.md check word: ${word}`);
+
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-canary-'));
+  assert(node(REPO, ['install.mjs', proj, '--no-auto-assign']).status === 0);
+  assert(C.appCanaryWord(fs.readFileSync(path.join(proj, 'AGENTS.md'), 'utf8')) === word, 'an installed project gets the same check word');
+  const PASS = 'node -e "process.exit(0)"';
+  const br = node(proj, ['.harness/visible.mjs', 'brief', '--goal', 'Build feature and tests', '--check', PASS]);
+  const rid = (br.stdout.match(/^RUN_ID=(\S+)/m) || [])[1];
+  const asg = node(proj, ['.harness/visible.mjs', 'assign', rid, JSON.stringify({ interfaceContract: 'export const x = 1', assignments: [{ lead: 'lead-dev', goal: 'implement', files: ['src/app.js'] }, { lead: 'lead-qa', goal: 'test', files: ['tests/app.test.js'] }] })]);
+  const devWord = C.canaryWord(rid, 'lead-dev'); const qaWord = C.canaryWord(rid, 'lead-qa');
+  assert(asg.status === 0 && asg.stdout.includes(`Start the first line of your report with ${devWord}.`) && asg.stdout.includes(`with ${qaWord}.`), asg.stdout.slice(-1500));
+  fs.mkdirSync(path.join(proj, 'src'), { recursive: true }); fs.mkdirSync(path.join(proj, 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'src/app.js'), 'export const x = 1;\n');
+  fs.writeFileSync(path.join(proj, 'tests/app.test.js'), 'export const t = 1;\n');
+  const ver = node(proj, ['.harness/visible.mjs', 'verify', rid, '--reports', JSON.stringify({ 'lead-dev': `${devWord} implemented src/app.js`, 'lead-qa': 'added tests/app.test.js' })]);
+  assert(ver.status === 0 && /PASSED/.test(ver.stdout) && /Check word missing: lead-qa: the report does not start with the check word/.test(ver.stdout) && !/Check word missing: lead-dev/.test(ver.stdout), ver.stdout);
+  assert(json(path.join(proj, '.harness', 'visible', rid, 'run.json')).lastVerify.canaryMissing.join() === 'lead-qa', 'recorded');
+  const jp = node(proj, ['.harness/visible.mjs', 'judge', rid, '--prompt']).stdout;
+  assert(/Look closer: lead-qa: the report does not start with the check word/.test(jp), 'the reviewer is told: ' + jp.slice(0, 600));
+  // turned off: no instruction, no warning
+  const cfgPath = path.join(proj, '.harness', 'config.json'); const cfg = json(cfgPath); cfg.canary = { workers: false }; fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  const br2 = node(proj, ['.harness/visible.mjs', 'brief', '--goal', 'Second change', '--check', PASS, '--force']);
+  const rid2 = (br2.stdout.match(/^RUN_ID=(\S+)/m) || [])[1];
+  const asg2 = rid2 ? node(proj, ['.harness/visible.mjs', 'assign', rid2, JSON.stringify({ assignments: [{ lead: 'lead-dev', goal: 'implement', files: ['src/app.js'] }] })]) : { stdout: br2.stdout + br2.stderr };
+  assert(rid2 && !/Start the first line of your report with hc-/.test(asg2.stdout), 'off: ' + asg2.stdout.slice(-400));
+
+  // doctor --canary with fake apps: one answers the word, one says NONE, one fails
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-fake-apps-'));
+  const fake = (name, body, code = 0) => {
+    if (process.platform === 'win32') fs.writeFileSync(path.join(bin, `${name}.cmd`), `@echo off\r\n${body ? `echo ${body}\r\n` : ''}exit /b ${code}\r\n`);
+    else { fs.writeFileSync(path.join(bin, name), `#!/bin/sh\ncat >/dev/null\n${body ? `echo "${body}"\n` : ''}exit ${code}\n`); fs.chmodSync(path.join(bin, name), 0o755); }
+  };
+  fake('claude', word); fake('codex', 'NONE'); fake('gemini', 'Please sign in', 1);
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const plain = node(proj, ['.harness/doctor.mjs']).stdout;
+  assert(/node \.harness\/doctor\.mjs --canary/.test(plain) && !/gave the check word/.test(plain), 'without --canary nothing is asked');
+  const doc = node(proj, ['.harness/doctor.mjs', '--canary'], { [pathKey]: `${bin}${path.delimiter}${env[pathKey]}` }).stdout;
+  assert(/Claude Code\s+gave the check word: it loads CLAUDE\.md/.test(doc), doc);
+  assert(/Codex\s+did not give the check word \(it answered: "NONE"\)/.test(doc), doc);
+  assert(/Gemini CLI\s+could not be asked \(Please sign in\)/.test(doc), doc);
+  assert(new RegExp(`It should answer ${word} without opening a file`).test(doc), 'manual check for the other apps');
+  for (const x of [proj, bin]) fs.rmSync(x, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
-

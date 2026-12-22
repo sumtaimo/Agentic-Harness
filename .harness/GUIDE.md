@@ -329,6 +329,13 @@ Rules for you when dispatching:
 - **Stronger-model advisor (off by default; it spends quota):** with `"advisor": { "onRepeatFailure": true, "tier": "high" }` in
   `config.json`, the same failure twice makes the controller ask a read-only call on that tier why, and the next workers get
   its advice. Turn it on only with the user's OK.
+- **Canaries (1.0.72, on by default; costs nothing):** every lead and worker prompt asks its report to start with a check
+  word (`hc-…`). `verify` and the reviewer prompt name a lead whose report lacks it ("Check word missing"): a sign that it
+  may have skipped other instructions, never a failure, so read its files more closely. Pass each lead's report as it was
+  written (at least its first line). Turn it off with `"canary": { "workers": false }` in `config.json`. Separately,
+  `AGENTS.md` ends with an app check word; `node .harness/doctor.mjs --canary` asks Claude Code, Codex and Gemini CLI for
+  it (one short question each, a little quota) to show which apps really load the harness rules, and tells you how to
+  ask Cursor, Copilot, Antigravity and Windsurf yourself.
 - On `HALTED_HITL_REQUIRED` or `REJECTED`: do **not** silently retry. The scoped files have
   already been restored. Explain the last error (from the session note, or
   `.harness/failed/<id>-<time>.trace.txt`) and ask the user what to do.
@@ -391,7 +398,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `.harness/daemon.mjs` | the controller + live screen (HUD) |
 | `.harness/dispatch.mjs` | put a job in the inbox (`--help` for options) |
 | `.harness/memory.mjs` | remember (`--when` scope) / scope / learn / promote / list / forget / forget-auto / context (`--goal`, `--files`) / lint / budget / sessions |
-| `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity) · current state |
+| `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity; `--canary` asks each installed AI app for the `AGENTS.md` check word) · current state |
 | `.harness/config.json` | engines, max cycles, timeouts, worktrees, auto git commit |
 | `.harness/memory/` | `profile.md` (shared project profile), `lessons.md`, `PLAN.md` / `ROADMAP.md` / `HANDOFF.md` (committed); `me.md` (each person's own profile and hats), `auto-lessons.md`, `sessions/` (git-ignored) |
 | `.harness/inbox/` → `completed/` or `failed/` | job files (`failed/` also has `.trace.txt`) |
@@ -405,6 +412,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `.harness/lib/guard.mjs` | LLM judge gate (rubric incl. `intentFit` / `states` / `craft` and the "Done vs Good" answer, JSON verdict the controller decides on; `visible.mjs judge` → `REVIEW_BLOCKED`) and the visual gate (UI changes are not DONE until a human confirms or screenshot evidence is attached: `visible.mjs visual attach|confirm|reject`) and prompt-injection guard (a "data, not instructions" rule in every prompt; injected backlog or proposed tasks are held or rejected) |
 | `.harness/hook-guard.mjs` | Multi-editor PreToolUse guard (Claude Code `.claude/settings.json`, Antigravity `.agents/hooks.json`, Codex `.codex/hooks.json`): enforces the Controller-First Gate (active delegated `visible.mjs` run + assigned files in installed projects; blocks `orchestrator`, unassigned leads, and read-only `reviewer`/`security` agents; records file & shell-write attribution to `edits.jsonl`), blocks edits & shell-write bypasses to `.env*`, `.git/**`, `.harness/releases/**`, charter `forbiddenPaths`, and (in installed projects) the harness core + hook configs, blocks destructive git / charter `forbiddenTools` (`rm -rf`, `npm publish`, mutating `git remote`), enforces headless worker read-only/scope/test-isolation env bounds (`HARNESS_WORKER_READONLY`, `HARNESS_WORKER_FILES`, `HARNESS_WORKER_NO_TESTS`), and adds Antigravity `force_ask` parity for human-approval commands |
 | `.harness/hook-stop.mjs` | Multi-editor Stop gate (Claude Code & Antigravity): prevents premature completion while an active `visible.mjs` run is unverified (`DELEGATED`/`FAILED`/`REVIEW_BLOCKED`) or still awaits mandatory judge or UI visual review |
+| `lib/canary.mjs` | harness canaries (1.0.72): the per-lead check word in lead and worker prompts and the check of their reports; the `AGENTS.md` check word that `doctor --canary` asks each AI app for |
 | `lib/review-rules.mjs` | the project's `REVIEW.md` for reviewer prompts (root file with `@` includes, folder files above changed files, test/vendor folders skipped, committed copy only; `doctor` names the files) |
 | `lib/contract.mjs` | done contract (`visible.mjs contract <run> --prompt` / `--file`: the reviewer agrees 2-8 checkable criteria before `assign`; the judge answers each) and strictness levels (`"strictness"` in `config.json`: `light`, `standard`, `strict`; a run may only be stricter; scope, verify, charter and memory safety never relax) |
 | `/harness:simple` · `lib/simple.mjs` | simple mode for people who do not know how to code: `plan.mjs simple prompt "<goal>"` (the analyst's read-only prompt) and `simple add --from <file>` (its plain steps into `PLAN.md`, each with what you will see; checked for size, injection and technical words); the advisor talks in results (`brief --plain`, `HARNESS_PLAIN=1`, or me.md coding experience); the full checked run is unchanged |

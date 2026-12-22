@@ -55,6 +55,7 @@ import { findFeature, expandPrompt, normalizeExpansion, saveDraft, markFeatureEr
 import { findHunt, huntPrompt, normalizeFindings, saveHunt, markHuntError } from './lib/hunt.mjs';
 import { reviewRules } from './lib/review-rules.mjs';
 import { UNTRUSTED_CONTENT_RULE, injectionHoldReason, JUDGE_FORMAT, parseJudgeVerdict, decideJudge, formatJudge, reviewPolicy, isReviewableFile, isUiFile, scanAddedInjection, fitPrompt, DEFAULT_MAX_PROMPT_CHARS } from './lib/guard.mjs';
+import { canaryWord, canaryInstruction, hasCanary, workerCanaryOn, canaryNote } from './lib/canary.mjs';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -603,7 +604,8 @@ function buildWorkerPrompt(subtask, profileName, cwd, errorContext, gov = {}, cy
     diagnosis?.advice && errorContext ? `[ADVICE FROM A STRONGER MODEL (read-only advisor; the same failure came back, so try a different approach)]:\n${diagnosis.advice}` : '',
     errorContext ? `[PREVIOUS VERIFIER ERROR TO FIX]:\n${clipErrorTrace(errorContext, 6000)}` : '',
     cycle > 1 ? `[TWO-PHASE ROOT-CAUSE DIRECTIVE — cycle ${cycle}]:\nPhase 1 (read-only): state Symptom, Root Cause, and Blast Radius from the failure trace. Phase 2: apply the minimal root-cause fix — never hardcode returns, add test-input special cases, weaken assertions, disable validation, or swallow errors.` : '',
-    `[TASK INSTRUCTIONS]:\n${subtask.prompt}`
+    `[TASK INSTRUCTIONS]:\n${subtask.prompt}`,
+    workerCanaryOn(config) ? `[REPORT]: ${canaryInstruction(canaryWord('worker', subtask.id))}` : ''
   ].filter(Boolean);
   const SHRINK = /^\[(USER MEMORY|PREVIOUS VERIFIER ERROR|FAILURE DIAGNOSIS|INJECTED SKILL|SHARED INTERFACE)/;
   const max = Number.isInteger(config.maxPromptChars) && config.maxPromptChars > 5000 ? config.maxPromptChars : DEFAULT_MAX_PROMPT_CHARS;
@@ -1844,6 +1846,11 @@ async function executeSquareCycle(taskFile) {
       }
       if (cycle > 1) enforceBudget(task, `cycle ${cycle - 1}`); // never start another cycle once over budget
       outputs = await runExecutorSwarm(plan, gitCtx, wtMode.useWorktrees);
+      // Worker canary (1.0.72, R12): an answer without its check word may mean the worker skipped other instructions.
+      if (workerCanaryOn(config)) {
+        const miss = (outputs || []).filter((o) => o && o.engine !== 'shell' && typeof o.output === 'string' && o.output.trim() && !hasCanary(o.output, canaryWord('worker', o.id))).map((o) => o.id);
+        if (miss.length) logTelemetry('CANARY_MISSING', canaryNote(miss), { workers: miss, cycle });
+      }
       if (preDirtyTracked) await revertStrayTrackedFiles(plan, task, workRoot, preDirtyTracked, cycle);
       if (preUntracked) await moveStrayFiles(plan, task, workRoot, preUntracked, cycle);
       enforceBudget(task, `cycle ${cycle} workers`);

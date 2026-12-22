@@ -14,6 +14,7 @@ helpIfAsked(import.meta.url);
 import { SKILL_MATCH, SKILL_SCHEMA_MAX, unsupportedSkillPointers, readCharter, loadRoles, loadSkills, skillRulesNotGranted, skillToolsFor, readBacklog, backlogCounts, validateBacklog, listReleases, loadTeam, validateTeam, syncAgents, planScopeAdaptation } from './lib/governance.mjs';
 import { resolveStrictness, STRICTNESS_SUMMARY } from './lib/contract.mjs';
 import { reviewRules } from './lib/review-rules.mjs';
+import { appCanaryWord, hasCanary, APP_CANARY_QUESTION, APP_CANARY_CLIS, APP_CANARY_MANUAL } from './lib/canary.mjs';
 
 ensureDirs();
 const ok = (m) => console.log(`  ✔ ${m}`);
@@ -384,6 +385,29 @@ console.log('\nEditor & cross-tool rules');
   } else {
     if (missing.length) note(`missing cross-tool rule file(s): ${missing.join(', ')} (optional — re-run install.mjs to add them for those editors/CLIs)`);
     if (stale.length) note(`cross-tool rule file(s) need memory/AGENTS.md parity: ${stale.join(', ')} (make sure they reference AGENTS.md, profile.md, lessons.md, and auto-lessons.md)`);
+  }
+}
+
+// App canary (1.0.72, R12): AGENTS.md holds a check word; an AI app that can say it without opening a file loaded the rules.
+{
+  const agentsPath = path.join(ROOT, 'AGENTS.md');
+  const word = fs.existsSync(agentsPath) ? appCanaryWord(fs.readFileSync(agentsPath, 'utf8')) : '';
+  if (!word) note('AGENTS.md has no harness check word, so doctor --canary cannot check which AI apps load it (re-install to add it).');
+  else if (!process.argv.includes('--canary')) note('To check that each AI app really loads the harness rules: node .harness/doctor.mjs --canary  (asks each installed app one short question, a little of its quota)');
+  else {
+    console.log(`\nCanary: does each AI app load AGENTS.md? (asks each installed app for the check word, without opening files)`);
+    const childEnv = { ...process.env }; delete childEnv.CLAUDECODE; delete childEnv.CLAUDE_CODE_ENTRYPOINT; // a nested Claude Code refuses to start
+    for (const c of APP_CANARY_CLIS) {
+      const bin = which(c.binary);
+      if (!bin) { note(`${c.app.padEnd(12)} not installed`); continue; }
+      const win = needsWinShell(bin);
+      const r = spawnSync(win ? winCommandLine(bin, c.args) : bin, win ? [] : c.args, { cwd: ROOT, input: APP_CANARY_QUESTION, encoding: 'utf8', timeout: 180000, shell: win, env: childEnv });
+      const out = `${r.stdout || ''}`.trim();
+      if (hasCanary(out, word)) ok(`${c.app.padEnd(12)} gave the check word: it loads ${c.reads}`);
+      else if (r.error || r.status !== 0) note(`${c.app.padEnd(12)} could not be asked (${r.error?.code === 'ETIMEDOUT' ? 'no answer in 3 minutes' : String(r.error?.message || out.split('\n').pop() || (r.stderr || '').trim().split('\n').pop() || `exit ${r.status}`).slice(0, 140)}); check that it runs on its own here (signed in, folder trusted), then try again`);
+      else warn(`${c.app.padEnd(12)} did not give the check word (it answered: "${out.split('\n').pop().slice(0, 60)}"), so it may not load ${c.reads} here. Start it in the project folder; a very long AGENTS.md can be cut short by the app.`);
+    }
+    note(`${APP_CANARY_MANUAL.join(', ')}: ask the AI once, in a new chat in this project: "What is the harness check word?" It should answer ${word} without opening a file.`);
   }
 }
 
