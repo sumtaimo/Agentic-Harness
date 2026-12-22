@@ -29,14 +29,15 @@ jobs:
           node-version: 22
       # No "npm install": the project has no dependencies.
       # Each failing test is also raised as an annotation, so it is visible on the run page (and the public API)
-      # without opening the full log.
+      # without opening the full log. Only failing lines and their error lines are raised: a passing test whose name
+      # contains "Error" (e.g. "clipErrorTrace") is not one.
       - run: git config --global user.name ci && git config --global user.email ci@ci.local
       - name: npm test
         shell: bash
         run: |
           set -o pipefail
           npm test 2>&1 | tee test-output.txt || {
-            grep -E '^\s*✖|^not ok|Error' test-output.txt | head -40 | sed 's/^\s*/::error title=npm test::/'
+            grep -E '^\s*(✖|not ok|[A-Za-z]*Error:)' test-output.txt | head -40 | sed 's/^\s*/::error title=npm test::/'
             exit 1
           }
       - name: npm run audit

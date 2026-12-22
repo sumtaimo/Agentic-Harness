@@ -60,6 +60,9 @@ Run these in the template repository, in order. Nothing goes to `lab` until all 
    steps. `npm test` fails when the current version has no entry; the installer prints the headlines on upgrade.
 6. Commit on `lab`, then ask the owner before pushing. A normal push only. Pushed from a session worktree? Also update
    the main folder (`git pull --ff-only` there): new sessions start from it. The session hook warns when it is behind.
+   After the push, look at the `test` run for that commit on all three systems (Linux, macOS, Windows), for example
+   `gh api "repos/sumtaimo/Agentic-Harness/actions/runs?branch=lab&per_page=3"`. A red job blocks the release, even when
+   `npm test` passed on your own machine: path separators, letter case and line endings differ on Windows.
 7. **Release**: when the lab version has been used for real and the owner says "release", copy it to the template:
    `git push origin lab:release` (a normal push; never force). Users installing from `#release` and the landing page
    (deployed from `release`) get it from then on. Nothing reaches users before this step.
