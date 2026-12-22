@@ -8874,5 +8874,53 @@ await test('1.0.73 --guard-on-failure block sets onFailure on the Claude Code gu
   for (const x of [d, bin]) fs.rmSync(x, { recursive: true, force: true });
 });
 
+await test('1.0.74 Cursor runs the Claude Code guard: Shell, Write and Delete are guarded, an "ask" becomes a block, a broken call blocks; the guard matcher gains Delete; deny rules for .env and .git; doctor warns when disableAllHooks switches the guard off', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cursor-guard-'));
+  const inst = (...a) => spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign', ...a], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(inst().status === 0);
+  const base = { ...env }; for (const k of ['CURSOR_VERSION', 'CURSOR_PROJECT_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDECODE']) delete base[k];
+  const cur = { ...base, CLAUDE_PROJECT_DIR: d, CURSOR_PROJECT_DIR: d, CURSOR_VERSION: '3.2.0' };
+  const G = (tool, input, e = cur) => spawnSync(process.execPath, [path.join(d, '.harness', 'hook-guard.mjs')], { cwd: d, input: JSON.stringify({ tool_name: tool, tool_input: input, cwd: d }), encoding: 'utf8', env: e });
+  const sh = G('Shell', { command: 'git reset --hard' });
+  assert(sh.status === 2 && /BLOCKED/.test(sh.stderr), 'Cursor Shell is guarded: ' + sh.stderr);
+  assert(G('Shell', { command: 'ls' }).status === 0, 'a harmless Shell command passes');
+  const w = G('Write', { file_path: path.join(d, '.env') });
+  assert(w.status === 2, 'Write to .env is blocked: ' + w.stderr);
+  const del = G('Delete', { target_file: path.join(d, '.harness', 'lib', 'common.mjs') });
+  assert(del.status === 2, 'Delete of a core file is blocked: ' + del.stderr);
+  const ask = G('Write', { file_path: path.join(d, '.harness', 'charter.md') });
+  assert(ask.status === 2 && /Cursor cannot ask from a hook/.test(ask.stderr), 'an ask becomes a block in Cursor: ' + ask.stderr);
+  const askClaude = G('Write', { file_path: path.join(d, '.harness', 'charter.md') }, { ...base, CLAUDE_PROJECT_DIR: d });
+  assert(askClaude.status === 0, 'Claude Code keeps leaving the ask to its settings rules: ' + askClaude.stderr);
+  const pushAsk = G('Shell', { command: 'git push origin feature-x' });
+  assert(pushAsk.status === 2 && /Cursor cannot ask/.test(pushAsk.stderr), 'a push that needs the owner is blocked in Cursor: ' + pushAsk.stderr);
+  const broken = spawnSync(process.execPath, [path.join(d, '.harness', 'hook-guard.mjs')], { cwd: d, input: 'not json', encoding: 'utf8', env: cur });
+  assert(broken.status === 2 && /Cursor cannot ask, so it was blocked/.test(broken.stderr), broken.stdout + broken.stderr);
+  const viaField = spawnSync(process.execPath, [path.join(d, '.harness', 'hook-guard.mjs')], { cwd: d, input: JSON.stringify({ cursor_version: '3.2.0', tool_name: 'Write', tool_input: { file_path: path.join(d, 'AGENTS.md') } }), encoding: 'utf8', env: { ...base, CLAUDE_PROJECT_DIR: d } });
+  assert(viaField.status === 2, 'a cursor_version field in the call also marks Cursor: ' + viaField.stderr);
+  const claudeInCursorTerm = spawnSync(process.execPath, [path.join(d, '.harness', 'hook-guard.mjs')], { cwd: d, input: JSON.stringify({ permission_mode: 'default', tool_name: 'Write', tool_input: { file_path: path.join(d, 'AGENTS.md') } }), encoding: 'utf8', env: { ...cur, CLAUDECODE: '1' } });
+  assert(claudeInCursorTerm.status === 0, 'Claude Code started from a Cursor terminal keeps Claude behaviour: ' + claudeInCursorTerm.stderr);
+  // settings.json: matcher with Delete, deny rules; an old untouched matcher is updated on re-install
+  const setPath = path.join(d, '.claude', 'settings.json');
+  const s1 = json(setPath);
+  assert(s1.hooks.PreToolUse[0].matcher === 'Edit|Write|MultiEdit|NotebookEdit|Delete|Bash|PowerShell' && ['Edit(.env)', 'Edit(.env.local)', 'Edit(.git/**)'].every((r) => s1.permissions.deny.includes(r)), JSON.stringify(s1.permissions.deny));
+  s1.hooks.PreToolUse[0].matcher = 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell';
+  s1.permissions.deny = s1.permissions.deny.filter((r) => r !== 'Edit(.git/**)');
+  fs.writeFileSync(setPath, JSON.stringify(s1, null, 2));
+  const up = inst();
+  const s2 = json(setPath);
+  assert(/Delete in the guard matcher \(Cursor\)/.test(up.stdout) && s2.hooks.PreToolUse[0].matcher.includes('Delete') && s2.permissions.deny.includes('Edit(.git/**)'), up.stdout);
+  // doctor: disableAllHooks in the person's own settings or the project's local settings
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-claude-cfg-'));
+  const doc = () => node(d, ['.harness/doctor.mjs'], { CLAUDE_CONFIG_DIR: cfgDir }).stdout;
+  assert(!/Claude Code runs no hooks here/.test(doc()), 'no warning while hooks are on');
+  fs.writeFileSync(path.join(cfgDir, 'settings.json'), JSON.stringify({ disableAllHooks: true }));
+  assert(/Claude Code runs no hooks here: "disableAllHooks": true in .*settings\.json \(your own Claude Code settings\)/.test(doc()), 'user setting found');
+  fs.rmSync(path.join(cfgDir, 'settings.json'));
+  fs.writeFileSync(path.join(d, '.claude', 'settings.local.json'), JSON.stringify({ disableAllHooks: true }));
+  assert(/"disableAllHooks": true in \.claude\/settings\.local\.json/.test(doc()), 'local setting found');
+  for (const x of [d, cfgDir]) fs.rmSync(x, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

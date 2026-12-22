@@ -421,6 +421,19 @@ console.log('\nEditor & cross-tool rules');
   }
 }
 
+/** Settings files that switch every Claude Code hook off with "disableAllHooks": true (user, project-local, project). */
+function hooksSwitchedOff(root, projectSettings = null, { home = os.homedir(), env = process.env } = {}) {
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  const userDir = env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : path.join(home, '.claude');
+  const out = [];
+  for (const [label, data] of [
+    [env.CLAUDE_CONFIG_DIR ? `${path.join(userDir, 'settings.json')} (your own Claude Code settings)` : '~/.claude/settings.json (your own Claude Code settings)', read(path.join(userDir, 'settings.json'))],
+    ['.claude/settings.local.json', read(path.join(root, '.claude', 'settings.local.json'))],
+    ['.claude/settings.json', projectSettings || read(path.join(root, '.claude', 'settings.json'))]
+  ]) if (data && data.disableAllHooks === true) out.push(label);
+  return out;
+}
+
 console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
 {
   // 1. Claude Code (.claude/settings.json)
@@ -444,6 +457,9 @@ console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
         const v = cliVersion('claude');
         if (v && (v[0] > 2 || (v[0] === 2 && (v[1] > 1 || (v[1] === 1 && v[2] >= 295))))) note(`your Claude Code ${v.join('.')} can block a step when the harness guard cannot run at all (node missing, stuck). To turn it on for Claude Code and Codex: add --guard-on-failure block to the install command (npx github:sumtaimo/Agentic-Harness#release . --guard-on-failure block). Teammates on an older Claude Code: check that it still starts.`);
       }
+      // 1.0.74: "disableAllHooks" turns every hook off, the guard included. Since Claude Code 2.1.353 a user setting wins over
+      // the project's .claude/settings.json, so one line in a person's own settings switches the guard off with no sign.
+      for (const off of hooksSwitchedOff(ROOT, s)) warn(`Claude Code runs no hooks here: "disableAllHooks": true in ${off}. The harness guard, session note and Stop gate are off (Cursor, which runs the same hooks, may skip them too); only the deny rules in .claude/settings.json still hold. Remove that line to turn them back on.`);
       if (!isTemplate && fs.existsSync(path.join(ROOT, '.harness', 'MANIFEST.json'))) {
         const deny = s.permissions?.deny || [];
         const needDeny = ['Edit(.harness/*.mjs)', 'Edit(.harness/lib/**)', 'Edit(.claude/settings.json)', 'Edit(.agents/hooks.json)'];

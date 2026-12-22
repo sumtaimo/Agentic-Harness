@@ -10,6 +10,29 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.74 — 2026-12-22
+
+- **Cursor gets the harness guard.** Cursor runs the Claude Code hooks in `.claude/settings.json` when its Third-Party
+  Imports setting is on, which is the default (cursor.com/docs/reference/third-party-hooks), so the harness guard
+  already ran there, but it missed Cursor's tool names (`Shell`, and its own `Delete`) and its "ask" answers were not
+  enforced (Cursor accepts "ask" from a pre-tool hook but does not act on it, cursor.com/docs/hooks). The guard now
+  checks `Shell`, `Write` and `Delete` calls, sees when Cursor is the caller (the `cursor_version` / `workspace_roots`
+  fields, or the `CURSOR_*` variables when Claude Code itself is not the caller), turns every "ask" into a block that
+  tells the person to do the step themselves (as for Codex), and blocks when it cannot read the call. Claude Code
+  started from a Cursor terminal keeps Claude Code's behaviour. Not yet tried in a real Cursor session.
+- **A safety net when hooks are off.** Since Claude Code 2.1.353 a `"disableAllHooks": true` in a person's own settings
+  wins over the project's `.claude/settings.json`, which switches the guard off with no sign. `doctor` now warns when
+  that line is in your own settings (`~/.claude/settings.json`, or `CLAUDE_CONFIG_DIR`), `.claude/settings.local.json`
+  or `.claude/settings.json`, and `.claude/settings.json` has three new deny rules that hold without hooks:
+  `Edit(.env)`, `Edit(.env.local)`, `Edit(.git/**)`.
+- Who is affected: every project, on update. The installer adds the three deny rules and adds `Delete` to an untouched
+  guard matcher in `.claude/settings.json`. Permission change: those three deny rules (undo: remove them from
+  `.claude/settings.json`; the guard already blocked these edits, so nothing that worked before stops working). No
+  config or charter change.
+
+**សង្ខេបជាភាសាខ្មែរ:** Cursor រត់ hook របស់ Claude Code រួចហើយ ឥឡូវ guard ស្គាល់ឈ្មោះ tool របស់ Cursor (`Shell`, `Delete`) ហើយទប់ជំនួស
+"សួរ" ព្រោះ Cursor មិនសួរពី hook។ doctor ព្រមាន ពេល `disableAllHooks` បិទ guard ហើយមាន deny rule ថ្មីសម្រាប់ `.env` និង `.git`។
+
 ## 1.0.73 — 2026-12-22
 
 - **New, opt-in: `--guard-on-failure block`** on the install command does for Claude Code what 1.0.71 did for Codex: it

@@ -305,7 +305,7 @@ Start in one step from any terminal (**`npm start`** or `node .harness/start.mjs
 | **Harness: Local Web UI (dashboard)** | Opens the read-only local web dashboard on `http://127.0.0.1:4173/` (`npm run ui`). |
 | **Harness: Run Self-Test Cycle** | Proves the harness itself works (no AI needed). |
 
-In Antigravity, Cursor, or VS Code (without Claude Code's automatic `SessionStart` hook), run `node .harness/hook-session.mjs --brief` for a 4–8 line workspace & quota summary.
+In Antigravity or VS Code (without Claude Code's automatic `SessionStart` hook; Cursor runs the Claude Code hooks when its Third-Party Imports setting is on, which also brings the harness guard), run `node .harness/hook-session.mjs --brief` for a 4–8 line workspace & quota summary.
 
 Or just **talk to your editor's AI chat**. It reads `AGENTS.md`, so you can say things like:
 > Use the harness to add a contact form to the homepage, and check it with the tests.

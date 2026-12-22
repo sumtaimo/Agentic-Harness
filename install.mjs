@@ -752,6 +752,11 @@ else {
         mine.hooks.PreToolUse = mine.hooks.PreToolUse || [];
         const guardPresent = JSON.stringify(mine.hooks.PreToolUse).includes('hook-guard.mjs');
         if (!guardPresent && srcSet.hooks.PreToolUse?.[0]) mine.hooks.PreToolUse.push(srcSet.hooks.PreToolUse[0]);
+        // 1.0.74: Cursor runs these hooks with its own Delete tool; an untouched pre-1.0.74 guard matcher gets Delete added.
+        let matcherUpdated = false;
+        for (const g of mine.hooks.PreToolUse) {
+          if (g?.matcher === 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell' && JSON.stringify(g.hooks || []).includes('hook-guard.mjs')) { g.matcher = srcSet.hooks.PreToolUse[0].matcher; matcherUpdated = true; }
+        }
         // Stop gate (hook-stop.mjs): added once; a project's own Stop hooks stay
         mine.hooks.Stop = mine.hooks.Stop || [];
         const stopPresent = JSON.stringify(mine.hooks.Stop).includes('hook-stop.mjs');
@@ -761,7 +766,7 @@ else {
         const planPresent = JSON.stringify(mine.hooks.UserPromptSubmit).includes('plan.mjs hook');
         if (!planPresent && srcSet.hooks.UserPromptSubmit?.[0]) mine.hooks.UserPromptSubmit.push(srcSet.hooks.UserPromptSubmit[0]);
         fs.writeFileSync(setPath, JSON.stringify(mine, null, 2) + '\n');
-        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'}${planPresent ? '' : ' + plan reminder'} into existing .claude/settings.json`);
+        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'}${planPresent ? '' : ' + plan reminder'}${matcherUpdated ? ' + Delete in the guard matcher (Cursor)' : ''} into existing .claude/settings.json`);
       } catch {
         fs.writeFileSync(path.join(target, '.claude', 'settings.harness.json'), JSON.stringify(srcSet, null, 2) + '\n');
         report.push('! .claude/settings.json is not valid JSON — wrote .claude/settings.harness.json; merge it by hand');

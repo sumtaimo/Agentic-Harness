@@ -11,6 +11,11 @@
  *       is checked). Codex cannot ask (an `ask` decision fails and the tool runs), so every "ask" here becomes a deny that tells the
  *       person to do the step themselves. Exit 2 + stderr blocks, also when the guard itself breaks (unreadable call, missing lib
  *       file, crash): it fails closed. Not yet tried in a real Codex session (learn.chatgpt.com/codex/hooks).
+ *     - Cursor (1.0.74; detected by CURSOR_VERSION / CURSOR_PROJECT_DIR or `--cursor`): Cursor runs the Claude Code hooks in
+ *       `.claude/settings.json` when its Third-Party Imports setting is on (the default), with Claude's tool names mapped
+ *       (`Bash` -> `Shell`, `Edit` -> `Write`; it also has `Delete`). Its preToolUse does not enforce "ask" and a hook that
+ *       crashes lets the tool run, so here every "ask" becomes a block (exit 2) and the guard fails closed, as for Codex.
+ *       Not yet tried in a real Cursor session (cursor.com/docs/reference/third-party-hooks, cursor.com/docs/hooks).
  *
  *   File edits guarded (`Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`):
  *     - Hard deny always: `.env` / `.env.*` (not `.env.example`), `.git/**`, `.harness/releases/**`, and charter `forbiddenPaths` (excl. `.harness/**`).
@@ -39,6 +44,19 @@ import { fileURLToPath } from 'node:url';
 
 const AGY_FLAG = process.argv.includes('--agy');
 const CODEX_FLAG = process.argv.includes('--codex');
+/**
+ * Cursor running the Claude Code hooks (1.0.74). Cursor puts cursor_version / workspace_roots in every hook call and sets
+ * CURSOR_VERSION / CURSOR_PROJECT_DIR. Claude Code started from a Cursor terminal may inherit those variables, so the
+ * variables count only without CLAUDECODE (set by Claude Code) and without permission_mode (sent only by Claude Code).
+ */
+export function isCursorHook(call = null, argv = process.argv, env = process.env) {
+  if (argv.includes('--agy') || argv.includes('--codex')) return false;
+  if (argv.includes('--cursor')) return true;
+  if (call && (typeof call.cursor_version === 'string' || Array.isArray(call.workspace_roots))) return true;
+  if (env.CLAUDECODE || (call && 'permission_mode' in call)) return false;
+  return Boolean(env.CURSOR_VERSION || env.CURSOR_PROJECT_DIR);
+}
+const CURSOR_FLAG = isCursorHook();
 
 /**
  * A guard that cannot check a step must not let it through unseen (1.0.71, R11). Codex: exit 2 + the reason on stderr, the one
@@ -46,10 +64,10 @@ const CODEX_FLAG = process.argv.includes('--codex');
  * learn.chatgpt.com/codex/hooks). Antigravity: force_ask ("safety gates should exit 0 and print a deny decision even on internal
  * errors", antigravity.google/docs/hooks). Claude Code: ask (it treats a crash as a non-blocking error).
  */
-function failClosed(what, { isAgy = AGY_FLAG, isCodex = CODEX_FLAG } = {}) {
+function failClosed(what, { isAgy = AGY_FLAG, isCodex = CODEX_FLAG, isCursor = CURSOR_FLAG } = {}) {
   const why = `the harness guard ${what}, so it could not check this step. Allow it only if you expected it; then run node .harness/doctor.mjs`;
-  if (isCodex) {
-    process.stderr.write(`[harness guard] BLOCKED: ${why.replace('Allow it only if you expected it; then run', 'Codex cannot ask, so it was blocked; run')}\n`);
+  if (isCodex || isCursor) {
+    process.stderr.write(`[harness guard] BLOCKED: ${why.replace('Allow it only if you expected it; then run', `${isCodex ? 'Codex' : 'Cursor'} cannot ask, so it was blocked; run`)}\n`);
     process.exit(2);
   }
   if (isAgy) console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
@@ -566,25 +584,26 @@ if (isMain) {
   // Codex: a call the guard cannot read is blocked, not waved through (R11). Claude Code and Antigravity keep their old behaviour.
   let input = '';
   try { input = fs.readFileSync(0, 'utf8'); } catch (e) {
-    if (CODEX_FLAG) failClosed(`could not read the tool call (${String(e?.message || e).slice(0, 120)})`);
+    if (CODEX_FLAG || CURSOR_FLAG) failClosed(`could not read the tool call (${String(e?.message || e).slice(0, 120)})`);
     if (AGY_FLAG) console.log(JSON.stringify({ decision: 'allow' }));
     process.exit(0);
   }
   let call;
   try { call = JSON.parse(input); } catch {
-    if (CODEX_FLAG) failClosed('got a tool call that is not JSON');
+    if (CODEX_FLAG || CURSOR_FLAG) failClosed('got a tool call that is not JSON');
     if (AGY_FLAG) console.log(JSON.stringify({ decision: 'allow' }));
     process.exit(0);
   }
 
   const isCodex = CODEX_FLAG;
   const isAgy = !isCodex && (AGY_FLAG || Boolean(call?.toolCall || call?.hookEventName === 'PreToolUse'));
+  const isCursor = !isCodex && !isAgy && isCursorHook(call);
   // A guard that crashes must not let the step through unseen: Antigravity ignores a hook that fails and runs the tool
   // ("safety gates should exit 0 and print a deny decision even on internal errors", antigravity.google/docs/hooks), and
   // Claude Code treats a crash as a non-blocking error. So an internal error asks the person instead of allowing.
-  process.on('uncaughtException', (e) => failClosed(`hit an internal error (${String(e?.message || e).slice(0, 160)})`, { isAgy, isCodex }));
+  process.on('uncaughtException', (e) => failClosed(`hit an internal error (${String(e?.message || e).slice(0, 160)})`, { isAgy, isCodex, isCursor }));
   const root = isCodex && !process.env.CLAUDE_PROJECT_DIR && !process.env.HARNESS_ROOT ? harnessRootFrom(typeof call?.cwd === 'string' && call.cwd ? call.cwd : process.cwd()) : resolveRoot(call);
-  const editor = isAgy ? 'antigravity' : isCodex ? 'codex' : 'claude-code';
+  const editor = isAgy ? 'antigravity' : isCodex ? 'codex' : isCursor ? 'cursor' : 'claude-code';
   const tool = String(isAgy ? (call?.toolCall?.name || call?.tool_name || '') : (call?.tool_name || call?.toolCall?.name || ''));
   const ti = (isAgy ? (call?.toolCall?.args || call?.tool_input) : (call?.tool_input || call?.toolCall?.args)) || {};
   const agentId = String(call?.agent_name || call?.subagent_type || call?.agentName || call?.agent || '').trim();
@@ -604,6 +623,8 @@ if (isMain) {
   const emitAsk = (why) => {
     // Codex has no "ask": an ask decision fails and the tool runs anyway, so the step is blocked and left to the person.
     if (isCodex) emitDeny(`${why} (this needs the owner's OK, and Codex cannot ask; the owner does this step themselves)`);
+    // Cursor accepts "ask" from preToolUse but does not enforce it, and it does not read Claude's ask rules: block instead.
+    if (isCursor) emitDeny(`${why} (this needs the owner's OK, and Cursor cannot ask from a hook; the owner does this step themselves)`);
     if (isAgy) {
       console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
       process.exit(0);
@@ -619,18 +640,18 @@ if (isMain) {
     for (const [, res] of results) if (res.decision === 'ask') emitAsk(res.reason);
     for (const [, res] of results) if (res.activeRun) recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor, tool, file: res.rel });
     emitAllow();
-  } else if (/^(Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(tool)) {
-    const targetFile = ti.file_path || ti.notebook_path || ti.Path || ti.TargetFile || ti.AbsolutePath || ti.path || ti.filePath;
+  } else if (/^(Edit|Write|MultiEdit|NotebookEdit|Delete|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(tool)) {
+    const targetFile = ti.file_path || ti.notebook_path || ti.Path || ti.TargetFile || ti.AbsolutePath || ti.path || ti.filePath || ti.target_file;
     const res = fileGuardDecision(targetFile, root, { isAgy, agentId });
     if (res.decision === 'deny') emitDeny(res.reason);
     if (res.decision === 'ask') emitAsk(res.reason);
     if (res.activeRun && targetFile) {
       recordAttribution(root, res.activeRun.id, { agent: agentId || 'orchestrator-or-unknown', editor, tool, file: res.rel });
-      const note = isAgy || isCodex ? '' : loopNote(root, res.activeRun, res.rel); // Antigravity's PreToolUse has no field the model reads
+      const note = isAgy || isCodex || isCursor ? '' : loopNote(root, res.activeRun, res.rel); // Antigravity's PreToolUse has no field the model reads
       if (note) { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } })); process.exit(0); }
     }
     emitAllow();
-  } else if (/^(Bash|PowerShell|run_command)$/i.test(tool)) {
+  } else if (/^(Bash|PowerShell|Shell|run_command)$/i.test(tool)) {
     const cmdStr = ti.command || ti.CommandLine || ti.cmd;
     const res = commandGuardDecision(cmdStr, root, { isAgy, agentId });
     if (res.decision === 'deny') emitDeny(res.reason);
