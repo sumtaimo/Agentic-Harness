@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-22T04:49:26.068Z","from":"cloud","to":"local","branch":"lab","head":"baac0b9f628d101c1dbd251a6601081cca184149","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-22 04:49 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-22T11:56:12.218Z","from":"cloud","to":"local","branch":"lab","head":"9f16df1176bda686da8529f97d8be28ae4ac7c60","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-22 11:56 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at baac0b9f6 (3 commit(s) NOT pushed to origin/lab)
-- Uncommitted changes (1), which the other side will NOT see until committed and pushed: harness/memory/ROADMAP.md
+- Branch: lab at 9f16df117 (pushed to origin/lab)
+- Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try 1.0.68 (add a REVIEW.md and commit it, run a change, check judge --prompt), 1.0.69 (memory.mjs lint) and 1.0.70 (update an old project) in a real project, then release
+Owner: try 1.0.71-1.0.73 in a real project: node .harness/doctor.mjs --canary (which AI apps load AGENTS.md), one editor run (does each lead's report start with its hc- check word?), and in Codex/Claude Code the --guard-on-failure block flag; then release
 
 ## Notes from the last agent
 
-1.0.68 REVIEW.md for the reviewer, 1.0.69 rule wording hints, 1.0.70 update removes retired core files and Skill Foundry caches. test 289+20, audit 27.
+1.0.71 Codex guard fails closed (unreadable call, missing lib, crash -> exit 2) + opt-in --codex-on-failure; 1.0.72 canaries (lead check word, AGENTS.md check word, doctor --canary); 1.0.73 opt-in --guard-on-failure for Claude Code. test 292+20, audit 27. None tried in a real project or a real Codex/Gemini CLI.
 
 ## Who does what
 
