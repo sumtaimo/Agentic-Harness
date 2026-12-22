@@ -224,6 +224,11 @@ function buildArgs(profile, prompt, allowedTools, disallowedTools = [], stream =
       if (a.includes('{effort}') && !effort) { if (/^-/.test(args[args.length - 1] || '')) args.pop(); continue; }
       args.push(a.replace('{model}', name).replace('{effort}', effort || ''));
     }
+    // 1.0.75: a separate effortArgs (Claude Code: --effort) so projects installed before it get the flag as a new key
+    // (an update adds missing profile keys and keeps modelArgs). Used only when modelArgs has no {effort} of its own.
+    if (effort && Array.isArray(profile.effortArgs) && !profile.modelArgs.some((a) => a.includes('{effort}'))) {
+      args.push(...profile.effortArgs.map((a) => a.replace('{effort}', effort)));
+    }
   }
   const mcpFile = profile.mcpConfigPath && path.join(ROOT, profile.mcpConfigPath);
   if (profile.useMcp && mcpFile && fs.existsSync(mcpFile)) {

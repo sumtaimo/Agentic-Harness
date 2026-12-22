@@ -113,7 +113,12 @@
         "medium": "sonnet",
         "high": "opus"
       },
-      "modelsNote": "CLI aliases, never pinned versions: Claude Code resolves haiku / sonnet / opus to the newest release of each family. The controller picks the tier per job (see docs/MULTI-MODEL-SETUP.md)."
+      "modelsNote": "CLI aliases, never pinned versions: Claude Code resolves haiku / sonnet / opus to the newest release of each family. The controller picks the tier per job (see docs/MULTI-MODEL-SETUP.md).",
+      "effortArgs": [
+        "--effort",
+        "{effort}"
+      ],
+      "effortNote": "Optional thinking effort per tier: write a model as alias@effort (e.g. opus@xhigh); it adds --effort <effort> (low, medium, high, xhigh, max; which levels exist depends on the model, code.claude.com/docs/en/cli-reference). Without @effort no flag is passed and Claude Code uses its own default. More effort costs more usage."
     },
     "antigravity": {
       "verified": true,

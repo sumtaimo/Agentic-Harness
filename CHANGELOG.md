@@ -10,6 +10,21 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.75 — 2026-12-22
+
+- **Thinking effort per tier for Claude Code workers.** A model in `profiles.claude.models` can now carry an effort, like
+  Codex already could: `"high": "<alias>@xhigh"` runs `claude ... --model <alias> --effort xhigh` (`--effort` takes `low`,
+  `medium`, `high`, `xhigh`, `max`; code.claude.com/docs/en/cli-reference). It also works for one job
+  (`dispatch.mjs --model <alias>@xhigh`) and for one team member (`"model": "<alias>@xhigh"` in `team.json`). Without `@effort`
+  no flag is passed. Why: a December 2026 benchmark of coding harnesses on 100 real tasks (surgehq.ai) found that more
+  thinking effort helped more than any add-on harness, at about 3.5 times the cost of medium effort.
+- Who is affected: nobody until they write `@effort`. Config change: the shipped Claude profile gets `effortArgs`
+  (`["--effort", "{effort}"]`) and an `effortNote`; an update adds both to existing projects and keeps their own
+  `modelArgs` and models. The shipped tiers set no effort, so nothing costs more. Undo: remove `@effort` from a model
+  (or delete `effortArgs`).
+
+**សង្ខេបជាភាសាខ្មែរ:** ឥឡូវអាចដាក់កម្រិតគិត (effort) សម្រាប់ Claude Code តាម tier ដូចជា `<alias>@xhigh`។ default មិនប្តូរ ដូច្នេះមិនចំណាយបន្ថែមទេ។
+
 ## 1.0.74 — 2026-12-22
 
 - **Cursor gets the harness guard.** Cursor runs the Claude Code hooks in `.claude/settings.json` when its Third-Party

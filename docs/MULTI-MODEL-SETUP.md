@@ -160,6 +160,12 @@ number in `models`.
 - **`codex`:** one model (the newest listed by `codex debug models`) with the reasoning effort per tier, written
   `<name>@low` / `@medium` / `@high`; it becomes `--model <name> -c model_reasoning_effort=<effort>`. This also
   overrides a high default effort in your `~/.codex/config.toml`. When OpenAI renames it, update `profiles.codex.models`.
+- **`claude` thinking effort (1.0.75, optional):** write a tier as `<alias>@<effort>` (for example the `high` alias as `<alias>@xhigh`);
+  it becomes `--model <alias> --effort xhigh` through `profiles.claude.effortArgs`. Levels: `low`, `medium`, `high`, `xhigh`,
+  `max`; which exist depends on the model, and it needs a Claude Code that has `--effort`. The shipped tiers set no
+  effort, so Claude Code keeps its own default and nothing costs more. Why it can be worth it: in a December 2026
+  benchmark of coding harnesses on 100 real tasks (surgehq.ai), higher effort helped more than any add-on harness, at
+  about 3.5 times the cost of medium effort. A safe start is `@xhigh` on the `high` tier only.
 - **Flag probe:** the doctor only requires `--model` in `<tool> --help` when at least one tier has an alias, so an unused model flag can never disable an engine.
 
 ### Override the tier

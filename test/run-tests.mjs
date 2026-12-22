@@ -8922,5 +8922,30 @@ await test('1.0.74 Cursor runs the Claude Code guard: Shell, Write and Delete ar
   for (const x of [d, cfgDir]) fs.rmSync(x, { recursive: true, force: true });
 });
 
+await test('1.0.75 thinking effort per tier for Claude Code: alias@effort adds --effort via effortArgs; no @effort, no flag; an update adds effortArgs to an older project and keeps its modelArgs', async () => {
+  const d = sandbox();
+  const prof = { ...tieredProfile({ fast: 'haiku', medium: 'sonnet@high', high: 'opus@xhigh' }), effortArgs: ['EFFORT={effort}'] };
+  withProfiles(d, { mock: prof });
+  let r = node(d, ['.harness/dispatch.mjs', '--goal', 'WRITE a.txt hi', '--files', 'a.txt', '--model', 'opus@xhigh', '--check', PASS, '--wait']);
+  const effortOf = (id) => (argsOf(d, id).find((a) => a.startsWith('EFFORT=')) || '').slice(7) || null;
+  assert(r.status === 0 && modelArg(d, 'work-hi') === 'opus' && effortOf('work-hi') === 'xhigh', `${modelArg(d, 'work-hi')} ${effortOf('work-hi')} ${r.stdout}`);
+  const d2 = sandbox();
+  withProfiles(d2, { mock: prof });
+  r = node(d2, ['.harness/dispatch.mjs', '--goal', 'WRITE a.txt hi', '--files', 'a.txt', '--model', 'haiku', '--check', PASS, '--wait']);
+  assert(r.status === 0 && !argsOf(d2, 'work-hi').some((a) => a.startsWith('EFFORT=')), 'no @effort: no effort flag: ' + argsOf(d2, 'work-hi').join(' '));
+  const shipped = json(path.join(REPO, '.harness', 'config.json')).profiles.claude;
+  assert(JSON.stringify(shipped.effortArgs) === '["--effort","{effort}"]' && !Object.values(shipped.models).some((m) => String(m).includes('@')), 'Claude profile ships effortArgs and no default effort (no cost change)');
+  // an older project: claude profile without effortArgs gets it on update; its own modelArgs stay
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-effort-up-'));
+  spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), p, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const cf = path.join(p, '.harness', 'config.json'); const c = json(cf);
+  delete c.profiles.claude.effortArgs; delete c.profiles.claude.effortNote; c.profiles.claude.models.high = 'opus@max';
+  fs.writeFileSync(cf, JSON.stringify(c, null, 2));
+  spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), p, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const c2 = json(cf).profiles.claude;
+  assert(JSON.stringify(c2.effortArgs) === '["--effort","{effort}"]' && c2.models.high === 'opus@max' && JSON.stringify(c2.modelArgs) === '["--model","{model}"]', JSON.stringify(c2));
+  fs.rmSync(p, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
