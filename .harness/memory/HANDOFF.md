@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-22T11:56:12.218Z","from":"cloud","to":"local","branch":"lab","head":"9f16df1176bda686da8529f97d8be28ae4ac7c60","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-22 11:56 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-22T12:52:50.194Z","from":"cloud","to":"local","branch":"lab","head":"bc41a99eedf542db625e9ceff935236b39d2fb40","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-22 12:52 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 9f16df117 (pushed to origin/lab)
+- Branch: lab at bc41a99ee (1 commit(s) NOT pushed to origin/lab)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try 1.0.71-1.0.73 in a real project: node .harness/doctor.mjs --canary (which AI apps load AGENTS.md), one editor run (does each lead's report start with its hc- check word?), and in Codex/Claude Code the --guard-on-failure block flag; then release
+Owner: try 1.0.74 in Cursor (does the guard block an edit to .env or .harness/charter.md?), run node .harness/doctor.mjs, and optionally set <alias>@xhigh on the high tier for headless Claude Code runs (1.0.75); then release
 
 ## Notes from the last agent
 
-1.0.71 Codex guard fails closed (unreadable call, missing lib, crash -> exit 2) + opt-in --codex-on-failure; 1.0.72 canaries (lead check word, AGENTS.md check word, doctor --canary); 1.0.73 opt-in --guard-on-failure for Claude Code. test 292+20, audit 27. None tried in a real project or a real Codex/Gemini CLI.
+1.0.74 Cursor guard (Shell/Write/Delete, asks become blocks, fails closed) + deny rules for .env/.git + doctor warns on disableAllHooks; 1.0.75 effortArgs for Claude Code (alias@effort, no default). test 294+20, audit 27. Not tried in real Cursor or a real project.
 
 ## Who does what
 
