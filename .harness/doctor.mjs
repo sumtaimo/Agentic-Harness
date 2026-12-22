@@ -424,6 +424,16 @@ console.log('\nRuntime guards & hooks (Claude Code + Antigravity)');
       if (!JSON.stringify(h.PreToolUse || []).includes('hook-guard.mjs')) missingC.push('PreToolUse (hook-guard.mjs --codex)');
       if (missingC.length) warn(`.codex/hooks.json is missing hook(s): ${missingC.join(', ')}. Re-install with --codex-hooks to restore the Codex guard.`);
       else ok('.codex/hooks.json hooks set: SessionStart, PreToolUse (hook-guard.mjs --codex). Codex runs them once you trust them (/hooks in Codex); not yet tried in a real Codex session');
+      // R11 (1.0.71): the guard blocks when it breaks inside node; only Codex itself can block when node cannot start or the hook times out.
+      const guards = (h.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
+      if (guards.length && guards.every((x) => x.onFailure === 'block')) ok('Codex guard fails closed: onFailure is "block" (needs Codex 0.173 or newer)');
+      else if (guards.length) {
+        const bin = which('codex');
+        const r = bin ? spawnSync(needsWinShell(bin) ? winCommandLine(bin, ['--version']) : bin, needsWinShell(bin) ? [] : ['--version'], { encoding: 'utf8', timeout: 8000, shell: needsWinShell(bin) }) : null;
+        const m = /(\d+)\.(\d+)\.(\d+)/.exec(`${r?.stdout || ''} ${r?.stderr || ''}`);
+        const newEnough = m && (Number(m[1]) > 0 || Number(m[2]) >= 173);
+        if (newEnough) note(`your Codex ${m[0]} can block a step when the harness guard cannot run at all (node missing, a timeout). To turn it on, add --codex-on-failure block to the install command (npx github:sumtaimo/Agentic-Harness#release . --codex-on-failure block). Teammates on an older Codex: check that it still starts.`);
+      }
     } catch (e) {
       warn(`.codex/hooks.json is not valid JSON (${e.message}); Codex will not run the harness hooks`);
     }

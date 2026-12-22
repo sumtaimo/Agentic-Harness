@@ -8412,9 +8412,48 @@ await test('1.0.62 Codex guard: apply_patch paths are checked (Add, Update, Dele
   assert(reset.status === 2 && /BLOCKED/.test(reset.stderr), reset.stderr);
   assert(G('Bash', { command: 'ls' }).status === 0, 'a harmless command passes');
   const crashNoCwd = spawnSync(process.execPath, ['--import', 'data:text/javascript,process.cwd=()=>{throw new Error("boom")}', path.join(d, '.harness', 'hook-guard.mjs'), '--codex'], { cwd: d, input: JSON.stringify({ tool_name: 'apply_patch', tool_input: patch('src/a.js') }), encoding: 'utf8', env: e2 });
-  const o = JSON.parse(crashNoCwd.stdout || '{}');
-  assert(crashNoCwd.status === 0 && o.hookSpecificOutput?.permissionDecision === 'deny' && /Codex cannot ask, so it was blocked/.test(o.hookSpecificOutput.permissionDecisionReason), crashNoCwd.stdout + crashNoCwd.stderr );
+  assert(crashNoCwd.status === 2 && /BLOCKED: the harness guard hit an internal error/.test(crashNoCwd.stderr) && /Codex cannot ask, so it was blocked/.test(crashNoCwd.stderr), crashNoCwd.stdout + crashNoCwd.stderr);
   fs.rmSync(d, { recursive: true, force: true });
+});
+
+await test('1.0.71 R11 the Codex guard fails closed: an unreadable call, a missing lib file and a crash block (exit 2); Claude Code asks; --codex-on-failure sets and removes onFailure; doctor reads it', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-codex-closed-'));
+  spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const e2 = { ...env }; delete e2.CLAUDE_PROJECT_DIR; delete e2.HARNESS_ROOT;
+  const G = (input, flags = ['--codex']) => spawnSync(process.execPath, [path.join(d, '.harness', 'hook-guard.mjs'), ...flags], { cwd: d, input, encoding: 'utf8', env: e2 });
+  const notJson = G('not json');
+  assert(notJson.status === 2 && /BLOCKED: the harness guard got a tool call that is not JSON/.test(notJson.stderr), notJson.stdout + notJson.stderr);
+  assert(G('not json', []).status === 0, 'Claude Code keeps its old behaviour for a call that is not JSON');
+  assert(G(JSON.stringify({ cwd: d, tool_name: 'Bash', tool_input: { command: 'ls' } })).status === 0, 'a readable harmless call still passes');
+  const lib = path.join(d, '.harness', 'lib', 'handoff.mjs');
+  fs.renameSync(lib, `${lib}.gone`);
+  const call = JSON.stringify({ cwd: d, tool_name: 'Bash', tool_input: { command: 'ls' } });
+  const missing = G(call);
+  assert(missing.status === 2 && /could not load its own files/.test(missing.stderr), missing.stdout + missing.stderr);
+  const claude = G(call, []);
+  const o = JSON.parse(claude.stdout || '{}');
+  assert(claude.status === 0 && o.hookSpecificOutput?.permissionDecision === 'ask' && /could not load its own files/.test(o.hookSpecificOutput.permissionDecisionReason), claude.stdout + claude.stderr);
+  const agy = JSON.parse(G(call, ['--agy']).stdout || '{}');
+  assert(agy.decision === 'force_ask', JSON.stringify(agy));
+  fs.renameSync(`${lib}.gone`, lib);
+  const inst = (...a) => spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign', ...a], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  const guardOf = () => json(path.join(d, '.codex', 'hooks.json')).hooks.PreToolUse.flatMap((g) => g.hooks).find((x) => /hook-guard/.test(x.command));
+  const on = inst('--codex-on-failure', 'block');
+  assert(on.status === 0 && guardOf().onFailure === 'block' && /onFailure: block on the harness guard/.test(on.stdout) && !fs.existsSync(path.join(d, 'block')), on.stdout + on.stderr);
+  assert(/Codex guard fails closed: onFailure is "block"/.test(node(d, ['.harness/doctor.mjs']).stdout), 'doctor reads it');
+  const off = inst('--codex-on-failure', 'continue');
+  assert(off.status === 0 && !('onFailure' in guardOf()) && /back to the Codex default/.test(off.stdout), off.stdout);
+  assert(/needs "block" or "continue"/.test(inst('--codex-on-failure', 'maybe').stdout), 'a wrong value changes nothing');
+  // doctor suggests it only when the local Codex is 0.173 or newer
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-fake-codex-'));
+  const fake = (v) => { if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), `@echo codex-cli ${v}\r\n`); else { fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\necho "codex-cli ${v}"\n`); fs.chmodSync(path.join(bin, 'codex'), 0o755); } };
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const doc = () => node(d, ['.harness/doctor.mjs'], { [pathKey]: `${bin}${path.delimiter}${env[pathKey]}`, HARNESS_ENGINES: '' }).stdout;
+  fake('0.174.2');
+  assert(/your Codex 0\.174\.2 can block a step when the harness guard cannot run/.test(doc()), 'new Codex: suggested');
+  fake('0.170.0');
+  assert(!/can block a step when the harness guard cannot run/.test(doc()), 'older Codex: not suggested');
+  for (const x of [d, bin]) fs.rmSync(x, { recursive: true, force: true });
 });
 
 await test('1.0.63 evidence types: a done-contract criterion may say it needs "test", "browser" or "human" evidence; old contracts are unchanged; strict reads "look" as human; where a browser is', async () => {

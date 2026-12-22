@@ -9,7 +9,8 @@
  *     - Codex (`--codex`, `.codex/hooks.json`): stdin `{ tool_name, tool_input, cwd }` like Claude Code; shell calls arrive as `Bash`,
  *       file edits as `apply_patch` whose `tool_input.command` is the patch (each `*** Add/Update/Delete File:` and `*** Move to:` path
  *       is checked). Codex cannot ask (an `ask` decision fails and the tool runs), so every "ask" here becomes a deny that tells the
- *       person to do the step themselves. Exit 2 + stderr blocks. Not yet tried in a real Codex session (learn.chatgpt.com/codex/hooks).
+ *       person to do the step themselves. Exit 2 + stderr blocks, also when the guard itself breaks (unreadable call, missing lib
+ *       file, crash): it fails closed. Not yet tried in a real Codex session (learn.chatgpt.com/codex/hooks).
  *
  *   File edits guarded (`Edit|Write|MultiEdit|NotebookEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content`):
  *     - Hard deny always: `.env` / `.env.*` (not `.env.example`), `.git/**`, `.harness/releases/**`, and charter `forbiddenPaths` (excl. `.harness/**`).
@@ -35,16 +36,49 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readCharter, matchesAny, leadOwns, isTestFilePath, caseInsensitiveFs, projectRelPath } from './lib/governance.mjs';
-import { VISIBLE_TERMINAL, insideTargets } from './lib/handoff.mjs';
+
+const AGY_FLAG = process.argv.includes('--agy');
+const CODEX_FLAG = process.argv.includes('--codex');
+
+/**
+ * A guard that cannot check a step must not let it through unseen (1.0.71, R11). Codex: exit 2 + the reason on stderr, the one
+ * block every Codex version honours (a JSON decision it cannot parse, a crash or a missing module would let the tool run,
+ * learn.chatgpt.com/codex/hooks). Antigravity: force_ask ("safety gates should exit 0 and print a deny decision even on internal
+ * errors", antigravity.google/docs/hooks). Claude Code: ask (it treats a crash as a non-blocking error).
+ */
+function failClosed(what, { isAgy = AGY_FLAG, isCodex = CODEX_FLAG } = {}) {
+  const why = `the harness guard ${what}, so it could not check this step. Allow it only if you expected it; then run node .harness/doctor.mjs`;
+  if (isCodex) {
+    process.stderr.write(`[harness guard] BLOCKED: ${why.replace('Allow it only if you expected it; then run', 'Codex cannot ask, so it was blocked; run')}\n`);
+    process.exit(2);
+  }
+  if (isAgy) console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
+  else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `[harness guard] ${why}` } }));
+  process.exit(0);
+}
+
+const normScript = (p) => {
+  try { p = fs.realpathSync.native(p); } catch { p = path.resolve(p); }
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+};
+const isMain = Boolean(process.argv[1]) && normScript(process.argv[1]) === normScript(fileURLToPath(import.meta.url));
+
+// The guard's own helpers load here and not as static imports: a missing or broken lib file then blocks the step (above)
+// instead of crashing before any guard code runs, which every editor treats as "allow".
+let governance; let handoff;
+try {
+  [governance, handoff] = await Promise.all([import('./lib/governance.mjs'), import('./lib/handoff.mjs')]);
+} catch (e) {
+  if (!isMain) throw e;
+  failClosed(`could not load its own files (${String(e?.message || e).split('\n')[0].slice(0, 160)})`);
+}
+const { readCharter, matchesAny, leadOwns, isTestFilePath, caseInsensitiveFs, projectRelPath } = governance;
+const { VISIBLE_TERMINAL, insideTargets } = handoff;
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log('hook-guard.mjs — PreToolUse guard for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json). Reads a tool call JSON on stdin.\nBlocks: edits to .env*, .git/**, .harness/releases/**, charter forbiddenPaths, harness core + hook configs in installed projects; Controller-First Gate (active delegated visible.mjs run + assigned files); headless worker read-only/scope bounds; shell-write bypasses; git reset --hard, git clean -f, force/protected pushes, charter forbiddenTools (rm -rf, npm publish, git remote); plus Antigravity force_ask parity for human-approval commands.');
   process.exit(0);
 }
-
-const AGY_FLAG = process.argv.includes('--agy');
-const CODEX_FLAG = process.argv.includes('--codex');
 
 /** The paths a Codex apply_patch touches (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`). */
 export function patchPaths(patch) {
@@ -528,19 +562,17 @@ export function commandGuardDecision(cmd, root, { branches = protectedBranches(r
 }
 
 // ───────────────────────────── CLI entrypoint ─────────────────────────────
-const normScript = (p) => {
-  try { p = fs.realpathSync.native(p); } catch { p = path.resolve(p); }
-  return process.platform === 'win32' ? p.toLowerCase() : p;
-};
-const isMain = Boolean(process.argv[1]) && normScript(process.argv[1]) === normScript(fileURLToPath(import.meta.url));
 if (isMain) {
+  // Codex: a call the guard cannot read is blocked, not waved through (R11). Claude Code and Antigravity keep their old behaviour.
   let input = '';
-  try { input = fs.readFileSync(0, 'utf8'); } catch {
+  try { input = fs.readFileSync(0, 'utf8'); } catch (e) {
+    if (CODEX_FLAG) failClosed(`could not read the tool call (${String(e?.message || e).slice(0, 120)})`);
     if (AGY_FLAG) console.log(JSON.stringify({ decision: 'allow' }));
     process.exit(0);
   }
   let call;
   try { call = JSON.parse(input); } catch {
+    if (CODEX_FLAG) failClosed('got a tool call that is not JSON');
     if (AGY_FLAG) console.log(JSON.stringify({ decision: 'allow' }));
     process.exit(0);
   }
@@ -550,13 +582,7 @@ if (isMain) {
   // A guard that crashes must not let the step through unseen: Antigravity ignores a hook that fails and runs the tool
   // ("safety gates should exit 0 and print a deny decision even on internal errors", antigravity.google/docs/hooks), and
   // Claude Code treats a crash as a non-blocking error. So an internal error asks the person instead of allowing.
-  process.on('uncaughtException', (e) => {
-    const why = `the harness guard hit an internal error (${String(e?.message || e).slice(0, 160)}), so it could not check this step. Allow it only if you expected it; then run node .harness/doctor.mjs`;
-    if (isAgy) console.log(JSON.stringify({ decision: 'force_ask', reason: `[harness guard] CONFIRM REQUIRED: ${why}` }));
-    else if (isCodex) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `[harness guard] ${why.replace('Allow it only if you expected it; then run', 'Codex cannot ask, so it was blocked; run')}` } }));
-    else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `[harness guard] ${why}` } }));
-    process.exit(0);
-  });
+  process.on('uncaughtException', (e) => failClosed(`hit an internal error (${String(e?.message || e).slice(0, 160)})`, { isAgy, isCodex }));
   const root = isCodex && !process.env.CLAUDE_PROJECT_DIR && !process.env.HARNESS_ROOT ? harnessRootFrom(typeof call?.cwd === 'string' && call.cwd ? call.cwd : process.cwd()) : resolveRoot(call);
   const editor = isAgy ? 'antigravity' : isCodex ? 'codex' : 'claude-code';
   const tool = String(isAgy ? (call?.toolCall?.name || call?.tool_name || '') : (call?.tool_name || call?.toolCall?.name || ''));

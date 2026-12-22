@@ -2,7 +2,7 @@
 /**
  * install.mjs — copy this harness into another project, without overwriting that project's files.
  *
- *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--codex-hooks | --no-codex-hooks] [--verbose]
+ *   node install.mjs /path/to/your/project [--autonomous off] [--no-auto-assign] [--no-adapt-scopes] [--codex-hooks | --no-codex-hooks] [--codex-on-failure block|continue] [--verbose]
  *     no skills are installed: bring your own (.agents/skills/ or .claude/skills/) and link them with  node .harness/team.mjs link-skill
  *   node install.mjs --reset [/path/to/your/project] [--autonomous off]   (clean a "Use this template" copy)
  *
@@ -26,7 +26,7 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 const ARGS = process.argv.slice(2);
 const VERBOSE = ARGS.includes('--verbose');
 const RESET = ARGS.includes('--reset');
-const positional = ARGS.filter((a, i) => !a.startsWith('--') && ARGS[i - 1] !== '--autonomous');
+const positional = ARGS.filter((a, i) => !a.startsWith('--') && !['--autonomous', '--codex-on-failure'].includes(ARGS[i - 1]));
 const target = (positional[0] || (RESET ? '.' : '')) && path.resolve(positional[0] || '.');
 if (!target) { console.error('Usage: node install.mjs /path/to/your/project [--autonomous off]\n       node install.mjs --reset [/path/to/your/project] [--autonomous off]'); process.exit(1); }
 if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) { console.error(`Not a folder: ${target}`); process.exit(1); }
@@ -836,6 +836,28 @@ let codexHooksWritten = false;
     report.push('kept   .codex/hooks.json (harness hooks already present)');
   } else if (fs.existsSync(srcCodex) && !ARGS.includes('--no-codex-hooks') && !fs.existsSync(dstCodex)) {
     report.push('note   Codex users: add the harness guard for Codex with  --codex-hooks  on this install command (new in 1.0.62)');
+  }
+}
+
+// --codex-on-failure block|continue (1.0.71, R11): Codex 0.173 and newer can block a step when a hook cannot run at all (node
+// missing, a timeout), which the guard itself cannot catch. Older Codex versions do not document the field, and the hooks
+// file is shared with teammates, so it is set only on request; doctor suggests it when the local Codex is new enough.
+{
+  const i = ARGS.indexOf('--codex-on-failure');
+  const val = i >= 0 ? String(ARGS[i + 1] || '').toLowerCase() : '';
+  const dstCodex = path.join(target, '.codex', 'hooks.json');
+  if (i >= 0 && !['block', 'continue'].includes(val)) report.push('! --codex-on-failure needs "block" or "continue"; nothing changed');
+  else if (i >= 0) {
+    let h = null; try { h = JSON.parse(fs.readFileSync(dstCodex, 'utf8')); } catch { /* none or broken */ }
+    const handlers = (h?.hooks?.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
+    if (!handlers.length) report.push('! --codex-on-failure: no harness guard in .codex/hooks.json (add it with --codex-hooks); nothing changed');
+    else {
+      for (const x of handlers) { if (val === 'block') x.onFailure = 'block'; else delete x.onFailure; }
+      fs.writeFileSync(dstCodex, JSON.stringify(h, null, 2) + '\n');
+      report.push(val === 'block'
+        ? 'set    .codex/hooks.json onFailure: block on the harness guard (Codex 0.173+; Codex asks you to trust the changed hook once: /hooks. Undo: --codex-on-failure continue)'
+        : 'set    .codex/hooks.json guard back to the Codex default (a guard that cannot run lets the step through)');
+    }
   }
 }
 

@@ -10,6 +10,30 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.71 — 2026-12-22
+
+- **The Codex guard now blocks a step when it cannot check it.** Before, three ways for the guard to break let the step
+  run unchecked in Codex: a tool call it could not read (not JSON), a missing or broken harness lib file (node stopped
+  before any guard code ran), and an internal error answered with a JSON decision that some Codex versions may not
+  accept. Now all three block with exit 2 and the reason on stderr, the one block every Codex version honours. Claude
+  Code asks and Antigravity asks (`force_ask`) when a lib file is missing, as they already did for a crash; a call that
+  is not JSON is unchanged for them.
+- **New, opt-in: `--codex-on-failure block`** on the install command sets `"onFailure": "block"` on the harness guard in
+  `.codex/hooks.json`. Codex 0.173 and newer then also block when the guard cannot run at all (node missing, a timeout),
+  which no script can catch itself. It is opt-in because the official Codex hooks page does not document the field yet,
+  older Codex versions may not accept it, and the hooks file is shared with teammates. `doctor` suggests it when the
+  Codex on your machine is 0.173 or newer, and says when it is on. Codex asks you to trust the changed hook once
+  (`/hooks`).
+- Sources: the Codex 0.173 notes and the failure cases in codex.danielvaughan.com (Dec 2-3, 2026); the hooks
+  comparison in developersdigest.tech (Claude Code 2.1.295 and Cursor have similar switches, now ROADMAP R13).
+- Who is affected: Codex users. Undo for one project: `--codex-on-failure continue`. Not yet tried in a real Codex
+  session. No config or permission change; the hook command is the same, so Codex does not ask to re-trust it unless
+  you use the new flag.
+
+**សង្ខេបជាភាសាខ្មែរ:** guard របស់ Codex ឥឡូវទប់ជំហាន ពេលវាខ្លួនឯងពិនិត្យមិនបាន (អានមិនបាន, file របស់ harness បាត់, ឬខូចខាងក្នុង)
+ជំនួសឲ្យការឲ្យជំហាននោះទៅមុខ។ អ្នកដែលមាន Codex 0.173 ឡើងទៅ អាចបន្ថែម `--codex-on-failure block` ឲ្យ Codex ទប់ផងដែរ ពេល guard
+មិនអាចដំណើរការសោះ (គ្មាន node ឬយូរពេក)។ doctor ប្រាប់ពេល Codex របស់អ្នកថ្មីគ្រប់គ្រាន់។
+
 ## 1.0.70 — 2026-12-22
 
 - **An update now removes harness files that are no longer used.** Before, updating left behind core files a newer
