@@ -567,11 +567,29 @@ let upgradedFrom = null; let upgradedTo = null; // for the "what's new" summary 
 const agentsMdHash = (t) => crypto.createHash('sha256').update(String(t).replace(/\r\n?/g, '\n').replace(/^<!-- agentic-harness -->\n/, '').replace(/^# .*\n/, '').trim()).digest('hex').slice(0, 16);
 const PAST_AGENTS_MD = new Set(["ca53bf1fdff46b0a", "f22240d7d15414c2", "8dc6feea081980f1", "5372bf8a9d57d0cc", "cb5ce43f2b2ae79c", "a64dc23e8f06514f", "5dc6aaa2cd518dd3", "9b6f4307dc3d9423", "b6570d76960e7b6a", "2cf6acc9a1cd9936", "db3caf2c74b59f05", "cb3edc4c8c8e2bb5", "acc483c05f0dff82", "d584836bec3502be", "3b610cc9b0af6ad7", "18d2177f40b41ebd", "ed54c9c70a46b6b6", "3d3051be04b74f98", "0edc4f87d143462c", "19cbce75e05bdf66", "f14cb4eb8c4bf8fc", "49631ca402b10a85", "208472c29565cb17", "01205ecda772881c", "008899765e74cd71", "03c34f8ac2c369d9", "4f1bd44f87135fe9", "68298da03e2fc7c8", "c572bf2bef0295d3", "8a9f4135b689f944", "7a3cd9b37e1d796e", "31971be8b247788a", "2f2b6af56e97395c", "cd3ead88fe787acc", "253f1df8408bad7d", "9c065802010f9357", "ee3dc0ba9374e34b", "04615bf31d293e37", "68d01f7707715ed7", "e263df686eb309fb", "a78da0ed3f055786", "a82e2d7504f083b7", "e8c393d945201e15", "bf8ac8150c245b99", "ce81180c809753cc", "714478b5b93e4ea9", "2bdba1551836028a", "007709fc33080a40", "1d067a9d916fc292", "6671e3bbd89e5197"]);
 let PREV_AGENTS_MD = '';
+// Core files a newer harness no longer ships (Skill Foundry's lib/skill-fetch.mjs and lib/foundry-check.mjs, 1.0.59):
+// before, an update left them behind, and the new MANIFEST counted them as core. Now a file is removed when the last
+// install recorded it and nobody changed it since (its fingerprint still matches). One that was changed is kept, and
+// the report says so.
+{
+  const prev = (() => { try { return JSON.parse(fs.readFileSync(path.join(target, '.harness', 'MANIFEST.json'), 'utf8')); } catch { return null; } })();
+  if (prev?.template === 'agentic-harness' && prev.files && typeof prev.files === 'object' && path.resolve(target) !== path.resolve(SRC)) {
+    const shipped = new Set(Object.keys(hashCore(SRC)));
+    const now = hashCore(target);
+    for (const [rel, h] of Object.entries(prev.files)) {
+      if (shipped.has(rel) || !now[rel]) continue;
+      if (now[rel] === h) { fs.rmSync(path.join(target, rel)); report.push(`removed ${rel} (no longer part of the harness; you had not changed it)`); }
+      else report.push(`! kept ${rel}: the harness no longer ships it, but it was changed here; delete it if nothing of yours uses it`);
+    }
+  }
+}
 const stockAgentsMd = (t) => PAST_AGENTS_MD.has(agentsMdHash(t)) || (PREV_AGENTS_MD && agentsMdHash(t) === PREV_AGENTS_MD);
 {
   const version = (() => { try { return JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8')).version; } catch { return null; } })();
   // installing the same version again must change nothing: keep the first installedAt while version and fingerprints are identical
-  const files = hashCore(target);
+  // only what the template ships: a file kept above (changed, no longer shipped) is not recorded as harness core
+  const shippedCore = new Set(Object.keys(hashCore(SRC)));
+  const files = Object.fromEntries(Object.entries(hashCore(target)).filter(([rel]) => path.resolve(target) === path.resolve(SRC) || shippedCore.has(rel)));
   const before = (() => { try { return JSON.parse(fs.readFileSync(path.join(target, '.harness', 'MANIFEST.json'), 'utf8')); } catch { return null; } })();
   const same = before && before.template === 'agentic-harness' && before.version === version && JSON.stringify(before.files) === JSON.stringify(files) && typeof before.installedAt === 'string';
   if (before?.version && version && before.version !== version) { upgradedFrom = before.version; upgradedTo = version; }
@@ -857,6 +875,12 @@ for (const [line, what] of [['.harness/update-check.json', 'update check cache']
   if (cur.includes('# agentic-harness runtime') && !new RegExp(`^${esc}\\s*$`, 'm').test(cur)) {
     fs.writeFileSync(gi, `${cur.replace(/\s*$/, '')}\n${line}\n`); report.push(`added ${line} (${what}) to .gitignore`);
   }
+}
+
+// Caches of the removed Skill Foundry integration (1.0.59): nothing reads or writes them now, so an update deletes them.
+for (const name of ['skill-registry.json', 'skill-fetch.lock', 'foundry-check.json']) {
+  const f = path.join(target, '.harness', name);
+  if (path.resolve(target) !== path.resolve(SRC) && fs.existsSync(f)) { try { fs.rmSync(f); report.push(`removed .harness/${name} (old Skill Foundry cache, no longer used)`); } catch { /* in use: harmless, it is git-ignored */ } }
 }
 
 // Line endings: the harness parses its own files (charter.md, team.json, slash commands…) with LF-based rules. On Windows

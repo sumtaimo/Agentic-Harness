@@ -18,14 +18,6 @@ import { detectSide } from './plan.mjs';
 export const STRICTNESS_LEVELS = ['light', 'standard', 'strict'];
 export const DEFAULT_STRICTNESS = 'standard';
 
-/** What never changes, whatever the level. */
-export const ALWAYS_STRICT = [
-  'scope: every change outside the assignments is reverted',
-  'verify: the real check runs and decides PASSED',
-  'charter: forbidden paths and tools stay forbidden',
-  'memory and secrets: the safety gate and secret scan always run'
-];
-
 const RULES = {
   light: { contract: 'off', compactBrief: true, judgeEveryChange: false, intake: false, lenses: 'off', trace: 'off', lookIsHuman: false },
   standard: { contract: 'recommended', compactBrief: false, judgeEveryChange: false, intake: true, lenses: 'recommended', trace: 'info', lookIsHuman: false },

@@ -10,6 +10,24 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.70 — 2026-12-22
+
+- **An update now removes harness files that are no longer used.** Before, updating left behind core files a newer
+  harness had dropped (Skill Foundry's `.harness/lib/skill-fetch.mjs` and `.harness/lib/foundry-check.mjs` since
+  1.0.59), and the new `MANIFEST.json` then counted them as harness core. Now the installer removes such a file when the
+  last install recorded it and nobody changed it since (its fingerprint still matches), and says so (`removed …`). A
+  file that was changed is kept and named (`! kept …`), and it is no longer recorded as harness core, so `doctor` shows
+  it as not part of the harness. The old Skill Foundry caches `.harness/skill-registry.json`, `.harness/skill-fetch.lock`
+  and `.harness/foundry-check.json` (git-ignored, nothing reads them) are deleted too. Nothing else of the project is
+  touched; the `.gitignore` lines stay, so old caches elsewhere stay ignored.
+- **Dead code removed:** `ALWAYS_STRICT` in `.harness/lib/contract.mjs` was never used (the brief and `doctor` say the
+  same thing in their own words).
+- Who is affected: projects updated from 1.0.58 or older. To undo for one project, restore the files from git; to undo
+  in the template, revert this commit. No config, permission or hook change.
+
+**សង្ខេបជាភាសាខ្មែរ:** ពេល update ឥឡូវ harness ដក file ចាស់ៗដែលលែងប្រើ (ឧ. file របស់ Skill Foundry) ប្រសិនបើគ្មាននរណាកែវា ហើយទុក file ដែលបានកែ
+ព្រមទាំងប្រាប់ឈ្មោះ។ Cache ចាស់របស់ Skill Foundry ក៏ត្រូវលុបដែរ។ គ្មាន file ផ្សេងរបស់ project ត្រូវប៉ះទេ។
+
 ## 1.0.69 — 2026-12-22
 
 - **Wording hints for the rules you teach.** `node .harness/memory.mjs lint` and `remember` now also hint when a rule is

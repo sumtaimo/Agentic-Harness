@@ -8731,6 +8731,31 @@ await test('1.0.69 the harness\'s own instructions use no capital-letter effort 
 });
 
 
+await test('1.0.70 update clean-up: a core file the harness no longer ships is removed when nobody changed it, kept (and named) when changed; old Skill Foundry caches are deleted; a project\'s other files stay', () => {
+  const { d } = skillProject();
+  const sha = (t) => crypto.createHash('sha256').update(t.replace(/\r\n/g, '\n')).digest('hex');
+  const man = path.join(d, '.harness', 'MANIFEST.json');
+  const m = JSON.parse(fs.readFileSync(man, 'utf8'));
+  // as if an older harness had shipped these two
+  fs.writeFileSync(path.join(d, '.harness', 'lib', 'skill-fetch.mjs'), 'export const old = 1;\n');
+  fs.writeFileSync(path.join(d, '.harness', 'lib', 'foundry-check.mjs'), 'export const old = 2;\n');
+  m.files['.harness/lib/skill-fetch.mjs'] = sha('export const old = 1;\n');
+  m.files['.harness/lib/foundry-check.mjs'] = sha('export const old = 2;\n');
+  m.version = '1.0.58';
+  fs.writeFileSync(man, JSON.stringify(m));
+  fs.appendFileSync(path.join(d, '.harness', 'lib', 'foundry-check.mjs'), '// my own change\n');
+  for (const f of ['skill-registry.json', 'skill-fetch.lock', 'foundry-check.json']) fs.writeFileSync(path.join(d, '.harness', f), '{}');
+  fs.writeFileSync(path.join(d, 'keep-me.mjs'), 'mine');
+  const again = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(again.status === 0, again.stdout + again.stderr);
+  assert(!fs.existsSync(path.join(d, '.harness', 'lib', 'skill-fetch.mjs')) && /removed \.harness\/lib\/skill-fetch\.mjs \(no longer part of the harness/.test(again.stdout), again.stdout);
+  assert(fs.existsSync(path.join(d, '.harness', 'lib', 'foundry-check.mjs')) && /! kept \.harness\/lib\/foundry-check\.mjs: the harness no longer ships it, but it was changed here/.test(again.stdout), 'changed file kept');
+  for (const f of ['skill-registry.json', 'skill-fetch.lock', 'foundry-check.json']) assert(!fs.existsSync(path.join(d, '.harness', f)), `${f} removed`);
+  assert(fs.existsSync(path.join(d, 'keep-me.mjs')) && fs.existsSync(path.join(d, '.harness', 'lib', 'common.mjs')), 'nothing else removed');
+  const third = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(third.status === 0 && !/removed \.harness\/lib/.test(third.stdout), 'a second update removes nothing more:\n' + third.stdout);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
