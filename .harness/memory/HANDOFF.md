@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-21T17:42:35.770Z","from":"cloud","to":"local","branch":"lab","head":"b8a7bcb415e2bbebd7065351eb18327ef88bb032","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-21 17:42 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-22T04:49:26.068Z","from":"cloud","to":"local","branch":"lab","head":"baac0b9f628d101c1dbd251a6601081cca184149","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-22 04:49 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at b8a7bcb41 (1 commit(s) NOT pushed to origin/lab)
-- Uncommitted changes: none
+- Branch: lab at baac0b9f6 (3 commit(s) NOT pushed to origin/lab)
+- Uncommitted changes (1), which the other side will NOT see until committed and pushed: harness/memory/ROADMAP.md
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner's step: try 1.0.63-1.0.67 in a real project (Motion Builder: a browser criterion from a cloud thread, then pickup --check and plan.mjs checked on the local machine; plan.mjs check; memory.mjs budget and lint).
+Owner: try 1.0.68 (add a REVIEW.md and commit it, run a change, check judge --prompt), 1.0.69 (memory.mjs lint) and 1.0.70 (update an old project) in a real project, then release
 
 ## Notes from the last agent
 
-1.0.66 rule lint (memory.mjs lint), 1.0.67 pickup --check. test 285+20, audit 27. Release still 31fb7b7.
+1.0.68 REVIEW.md for the reviewer, 1.0.69 rule wording hints, 1.0.70 update removes retired core files and Skill Foundry caches. test 289+20, audit 27.
 
 ## Who does what
 
