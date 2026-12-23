@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-23T07:56:30.110Z","from":"cloud","to":"local","branch":"lab","head":"aa335d85d0ede25dd2d798a39b5836eaba2180cf","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-23 07:56 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-23T08:35:41.226Z","from":"cloud","to":"local","branch":"lab","head":"866102700ca2f1b762259b01cdb9c3289b97fea8","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-23 08:35 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at aa335d85d (no upstream: nothing is pushed)
+- Branch: lab at 866102700 (no upstream: nothing is pushed)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try 1.0.78 in a real project (install from #lab or update): node .harness/doctor.mjs --guard and --canary; in a Go or Python project node .harness/team.mjs adapt-scopes; then release
+Owner: try 1.0.79 in a real project: node .harness/doctor.mjs --guard and --canary; Go/Python: node .harness/team.mjs adapt-scopes; then release
 
 ## Notes from the last agent
 
-1.0.76-1.0.78 from scratch-project smoke tests (Node, Python, Go, update from 1.0.67): 10 fixes, doctor --guard, R16 headless workers run the project's own check. test 296+20, audit 27. Waiting on real use: R14 Cursor failClosed, R15 xhigh default, R17 Claude Code git status asks. Not tried in a real project, Cursor, Codex or Antigravity. Release still 1.0.67 (17ffd37).
+1.0.76-1.0.79: smoke tests in scratch projects and four public repos (TS source/ layout, Python src/ + uv, Go top-level code, pnpm monorepo). test 297+20, audit 27. Waiting on real use: R14, R15, R17, R18. Release still 1.0.67 (17ffd37).
 
 ## Who does what
 
