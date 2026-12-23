@@ -651,6 +651,30 @@ function resolveGovernance(sub, gov) {
   return sub;
 }
 
+/**
+ * R16 (1.0.77): a worker whose role may run the tests (`Bash(npm test:*)`, `Bash(npm run test:*)` or `Bash(node --test:*)`)
+ * may also run the project's own check when it is not an npm or node command, such as `go test ./...` or
+ * `python3 -m pytest`. Before, a worker in a Go or Python project could not test its work at all (the controller still
+ * ran the real check). Only a plain command is added: no shell operators, quotes, redirects or variables.
+ */
+function checkToolFor(tools, verifyCmd, real) {
+  if (!real || !Array.isArray(tools) || !tools.length) return null;
+  const cmd = String(verifyCmd || '').trim();
+  if (!cmd || cmd.length > 120 || /^(npm|node)\b/.test(cmd) || !/^[A-Za-z0-9_./][A-Za-z0-9_./ :=,@+-]*$/.test(cmd)) return null;
+  if (!tools.some((t) => /^Bash\((npm test|npm run test|node --test)\b/.test(String(t)))) return null;
+  const rule = `Bash(${cmd}:*)`;
+  return tools.includes(rule) || tools.includes('Bash') ? null : rule;
+}
+
+function addCheckTool(subtasks, verifyCmd, real) {
+  for (const sub of subtasks) {
+    const rule = checkToolFor(sub.resolvedTools, verifyCmd, real);
+    if (!rule) continue;
+    sub.resolvedTools = [...sub.resolvedTools, rule];
+    logTelemetry('CHECK_TOOL_ADDED', `${sub.id}: may also run the project's check (${verifyCmd})`, { worker: sub.id, rule });
+  }
+}
+
 function runWorker(subtask, cwd, errorContext, { cycle = 1, model = null, diagnosis = null, forbidTests = false } = {}) {
   const timeoutMs = subtask.timeoutMs || config.workerTimeoutMs || 300000;
   // Plain shell command worker (no AI): used by the self-test and for scripted steps.
@@ -1248,6 +1272,7 @@ async function runPlanner(task, errorTrace = null, previous = null, workRoot = R
   if (task.autonomous && gov.charter.requireRealCheck && !verifyReal) {
     throw fatal('Autonomous task has no real check (charter requireRealCheck). Add a project test/check script or a human-approved "verifyCmd" to the backlog item.');
   }
+  addCheckTool(subtasks, verifyCmd, verifyReal);
   const mode = subtasks.length > 1 ? `SWARM-MESH (${subtasks.length}W)` : 'SQUARE-4-NODE';
   writeState({ engine: engineLabel(subtasks), mode, planSummary, lastGateStatus: `Check: ${verifyCmd}  (${verifySource})` });
   return {

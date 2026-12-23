@@ -1149,7 +1149,8 @@ export function buildRepoMap(root, { maxChars = 1200, maxFiles = 2000 } = {}) {
     const freq = new Map();
     for (const line of raw.split(/\r?\n/)) {
       const p = line.trim().replace(/\\/g, '/');
-      if (!p || p.startsWith('.harness/') || p.startsWith('.git/') || scaffold(p)) continue;
+      // Rule and git housekeeping files are no code hotspot (right after an install they were the only "recent edits").
+      if (!p || p.startsWith('.harness/') || p.startsWith('.git/') || scaffold(p) || /^(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.git(?:ignore|attributes)$|^docs\/foundation\//.test(p)) continue;
       if (fs.existsSync(path.join(root, p))) freq.set(p, (freq.get(p) || 0) + 1);
     }
     hotspots = [...freq.entries()]

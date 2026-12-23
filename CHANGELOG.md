@@ -10,6 +10,20 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.77 — 2026-12-23
+
+- **A background worker in a Go or Python project can test its own work (ROADMAP R16).** Roles allow `npm test` and
+  `node --test`, so a headless worker in a project whose check is `go test ./...` or `python3 -m pytest` could not run
+  it (the controller still ran the real check afterwards). A worker whose role may run the tests now also gets the
+  project's own check as an allowed command, and its prompt names it. Only a plain command is added: never one with
+  `&&`, pipes, quotes, redirects or variables, and never for a role that may not run tests.
+- **Calmer brief and doctor output.** `brief` no longer lists the files the installer wrote (`AGENTS.md`, `CLAUDE.md`,
+  `.gitignore`, `docs/foundation/`) as code hotspots; `doctor --canary` cuts a long error at a word, not in the middle.
+- Who is affected: background (headless) runs in projects whose check is not npm or node. No config, permission, hook or
+  charter change. Not tried with a real Go or Python project.
+
+**សង្ខេបជាភាសាខ្មែរ:** worker ផ្ទៃខាងក្រោយក្នុង project Go/Python ឥឡូវអាចរត់ check ពិតរបស់ project (ឧ. `go test ./...`) បាន។ brief លែងរាប់ file ដែល installer សរសេរថាជា hotspot។
+
 ## 1.0.76 — 2026-12-23
 
 This round started with an end-to-end smoke test: the harness installed as a new user would into fresh scratch projects

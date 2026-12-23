@@ -421,7 +421,7 @@ console.log('\nEditor & cross-tool rules');
       const r = spawnSync(win ? winCommandLine(bin, c.args) : bin, win ? [] : c.args, { cwd: ROOT, input: APP_CANARY_QUESTION, encoding: 'utf8', timeout: 180000, shell: win, env: childEnv });
       const out = `${r.stdout || ''}`.trim();
       if (hasCanary(out, word)) ok(`${c.app.padEnd(12)} gave the check word: it loads ${c.reads}`);
-      else if (r.error || r.status !== 0) note(`${c.app.padEnd(12)} could not be asked (${r.error?.code === 'ETIMEDOUT' ? 'no answer in 3 minutes' : String(r.error?.message || out.split('\n').pop() || (r.stderr || '').trim().split('\n').pop() || `exit ${r.status}`).slice(0, 140)}); check that it runs on its own here (signed in, folder trusted), then try again`);
+      else if (r.error || r.status !== 0) note(`${c.app.padEnd(12)} could not be asked (${r.error?.code === 'ETIMEDOUT' ? 'no answer in 3 minutes' : String(r.error?.message || out.split('\n').pop() || (r.stderr || '').trim().split('\n').pop() || `exit ${r.status}`).replace(/^(.{0,140})(?:\s.*)?$/s, (all, head) => (all.length > 140 ? `${head.replace(/\s+\S*$/, '')} …` : all))}); check that it runs on its own here (signed in, folder trusted), then try again`);
       else warn(`${c.app.padEnd(12)} did not give the check word (it answered: "${out.split('\n').pop().slice(0, 60)}"), so it may not load ${c.reads} here. Start it in the project folder; a very long AGENTS.md can be cut short by the app.`);
     }
     note(`${APP_CANARY_MANUAL.join(', ')}: ask the AI once, in a new chat in this project: "What is the harness check word?" It should answer ${word} without opening a file.`);

@@ -9024,5 +9024,34 @@ await test('1.0.76 smoke-test fixes: handoff keeps the first letter of a changed
   for (const x of [d, p, go]) fs.rmSync(x, { recursive: true, force: true });
 });
 
+await test('1.0.77 R16: a worker whose role may run the tests may also run the project\'s own non-npm check; never a command with shell operators, never for a role without tests', () => {
+  const d = sandbox();
+  let r = node(d, ['.harness/dispatch.mjs', '--goal', 'WRITE tests/a.txt hi', '--files', 'tests/a.txt', '--role', 'QA_AUDITOR', '--check', 'git --version', '--wait']);
+  const ids = fs.readdirSync(path.join(d, '.mock-prompts')).filter((f) => f.endsWith('.args.json')).map((f) => f.replace('.args.json', ''));
+  const allowed = ids.flatMap((id) => argsOf(d, id)).find((a) => a.startsWith('ALLOWED=')) || '';
+  assert(r.status === 0 && allowed.includes('Bash(git --version:*)') && allowed.includes('Bash(npm test:*)'), 'QA worker gets the check: ' + allowed + r.stdout.slice(-400));
+  const prompt = ids.map((id) => promptOf(d, id)).join('\n');
+  assert(/you may run ONLY these commands:.*git --version/.test(prompt), 'the worker prompt names it');
+  const d2 = sandbox();
+  r = node(d2, ['.harness/dispatch.mjs', '--goal', 'WRITE tests/b.txt hi', '--files', 'tests/b.txt', '--role', 'QA_AUDITOR', '--check', 'git --version && echo ok', '--wait']);
+  const ids2 = fs.readdirSync(path.join(d2, '.mock-prompts')).filter((f) => f.endsWith('.args.json')).map((f) => f.replace('.args.json', ''));
+  const allowed2 = ids2.flatMap((id) => argsOf(d2, id)).find((a) => a.startsWith('ALLOWED=')) || '';
+  assert(!/git --version/.test(allowed2), 'a check with && is never added: ' + allowed2);
+  const d3 = sandbox();
+  node(d3, ['.harness/dispatch.mjs', '--goal', 'WRITE docs/c.md hi', '--files', 'docs/c.md', '--role', 'BA_ANALYST', '--check', 'git --version', '--wait']);
+  const ids3 = fs.readdirSync(path.join(d3, '.mock-prompts')).filter((f) => f.endsWith('.args.json')).map((f) => f.replace('.args.json', ''));
+  const allowed3 = ids3.flatMap((id) => argsOf(d3, id)).find((a) => a.startsWith('ALLOWED=')) || '';
+  assert(!/git --version/.test(allowed3), 'a role that may not run tests gets nothing: ' + allowed3);
+  // brief: the files the installer itself wrote are no code hotspot
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-hot-'));
+  const g = (...a) => execFileSync('git', a, { cwd: h, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  g('init', '-q'); fs.mkdirSync(path.join(h, 'src')); fs.writeFileSync(path.join(h, 'src', 'a.js'), '1\n'); g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'a');
+  spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), h, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'harness');
+  const hot = (node(h, ['.harness/visible.mjs', 'brief', '--goal', 'x', '--files', 'src/a.js']).stdout.match(/^Hotspots.*$/m) || [''])[0];
+  assert(/src\/a\.js/.test(hot) && !/AGENTS\.md|CLAUDE\.md|\.gitignore|docs\/foundation/.test(hot), 'hotspots: ' + hot);
+  for (const x of [d, d2, d3, h]) fs.rmSync(x, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
