@@ -10,6 +10,23 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.78 — 2026-12-23
+
+More from the scratch-project smoke test (a Python project updated from 1.0.67):
+- **A run that was only briefed no longer blocks the next one.** After a `brief` that was never assigned, every new
+  `brief` or `quick` stopped with "not finished: verify or roll it back". Rolling back such a run restores files and could
+  undo the person's own edits since. Now a new brief closes it (no lead had started, nothing changed) and says so. A run
+  that was delegated, comes from the backlog or is autonomous still blocks, as before, and so does every run when the new brief has `--force`.
+- **Python tests written as plain functions get pytest.** A project with `def test_…` files and no pytest config got
+  `python3 -m unittest discover`, which finds none of them and exits 5, so every verify failed for no reason of the
+  agents. When pytest is installed and no test file uses unittest, the check is now `python3 -m pytest`.
+- **A check that ran no tests is diagnosed as such** (`NO_TESTS_FOUND`: "Ran 0 tests", "NO TESTS RAN", "collected 0
+  items"), with the hint to fix the check or the test layout, instead of `UNKNOWN`.
+- Who is affected: editor-flow users who brief and change their mind; Python projects with plain test functions (their
+  automatic check changes; a check set in the task or config is untouched). No config, permission, hook or charter change.
+
+**សង្ខេបជាភាសាខ្មែរ:** run ដែលគ្រាន់តែ brief មិនទាន់ assign លែងរារាំង run ថ្មី។ project Python ដែល test ជា function ធម្មតា ប្រើ pytest។ check ដែលរកមិនឃើញ test បង្ហាញ `NO_TESTS_FOUND`។
+
 ## 1.0.77 — 2026-12-23
 
 - **A background worker in a Go or Python project can test its own work (ROADMAP R16).** Roles allow `npm test` and

@@ -294,7 +294,18 @@ function brief() {
     if (!userAllowed.length) die('--files gave no valid relative paths.');
   }
 
-  const open = allRuns().filter((r) => !TERMINAL.has(r.status));
+  let open = allRuns().filter((r) => !TERMINAL.has(r.status));
+  // A run that was only briefed (no lead ever started, no backlog item, not autonomous) holds nothing: a new brief closes
+  // it instead of asking for a rollback, which would restore files and could undo the person's own edits since then.
+  // (--force keeps it: that person opens a second run on purpose.)
+  for (const r of has('--force') ? [] : open.filter((x) => x.status === 'BRIEFED' && !(x.assignments || []).length && !x.backlogId && !x.autonomous)) {
+    r.status = 'ROLLED_BACK'; r.rolledBackAt = new Date().toISOString(); r.supersededBy = 'a new brief (it was never delegated)';
+    if (r.baseline?.dir && fs.existsSync(path.join(ROOT, r.baseline.dir))) fs.rmSync(path.join(ROOT, r.baseline.dir), { recursive: true, force: true });
+    if (r.baseline) r.baseline.rollbackAvailable = false;
+    saveRun(r);
+    console.log(`Closed run ${r.id} ("${r.title}"): it was only briefed, no lead had started, so nothing changed.`);
+  }
+  open = open.filter((r) => !TERMINAL.has(r.status));
   if (open.length && !has('--force')) die(`Run ${open[0].id} ("${open[0].title}") is not finished (${open[0].status}). Verify or roll it back first: node .harness/visible.mjs verify ${open[0].id} | rollback ${open[0].id}`, 4);
 
   let item = null; const auto = wantNext || !!sid;

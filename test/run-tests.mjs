@@ -1933,10 +1933,13 @@ await test('editor workflow verify: a failing check is retried, and after 3 cycl
 
 await test('editor workflow: only one open run at a time; rollback restores everything and ends the run; harness workers cannot use it', () => {
   const d = sandbox(); fs.writeFileSync(path.join(d, 'a.txt'), 'ORIGINAL');
+  // 1.0.77: a run that was only briefed is closed by the next brief (no lead started, nothing changed)
+  const briefOnly = runIdOf(vis(d, 'brief', '--goal', 'abandoned', '--check', PASS));
   const id = runIdOf(vis(d, 'brief', '--goal', 'g', '--check', PASS));
-  const second = vis(d, 'brief', '--goal', 'other', '--check', PASS);
-  assert(second.status === 4 && /is not finished/.test(second.stderr), `exit ${second.status} ${second.stderr}`);
+  assert(id && id !== briefOnly && runJson(d, briefOnly).status === 'ROLLED_BACK' && /never delegated/.test(runJson(d, briefOnly).supersededBy), 'briefed-only run closed: ' + JSON.stringify(runJson(d, briefOnly).status));
   assert(vis(d, 'assign', id, deleg([{ lead: 'lead-dev', goal: 'x', files: ['src/'] }])).status === 0, 'assign');
+  const second = vis(d, 'brief', '--goal', 'other', '--check', PASS);
+  assert(second.status === 4 && /is not finished/.test(second.stderr), `a delegated run still blocks a new one: exit ${second.status} ${second.stderr}`);
   agentsWrite(d, [['src/x.js', 'x'], ['a.txt', 'CHANGED']]);
   const rb = vis(d, 'rollback', id);
   assert(rb.status === 0 && /Rolled back/.test(rb.stdout) && read(d, 'a.txt') === 'ORIGINAL' && !fs.existsSync(path.join(d, 'src', 'x.js')) && runJson(d, id).status === 'ROLLED_BACK', rb.stdout + rb.stderr);
@@ -9024,7 +9027,7 @@ await test('1.0.76 smoke-test fixes: handoff keeps the first letter of a changed
   for (const x of [d, p, go]) fs.rmSync(x, { recursive: true, force: true });
 });
 
-await test('1.0.77 R16: a worker whose role may run the tests may also run the project\'s own non-npm check; never a command with shell operators, never for a role without tests', () => {
+await test('1.0.77 R16: a worker whose role may run the tests may also run the project\'s own non-npm check; never a command with shell operators, never for a role without tests; Python plain test functions use pytest; no tests ran is diagnosed', async () => {
   const d = sandbox();
   let r = node(d, ['.harness/dispatch.mjs', '--goal', 'WRITE tests/a.txt hi', '--files', 'tests/a.txt', '--role', 'QA_AUDITOR', '--check', 'git --version', '--wait']);
   const ids = fs.readdirSync(path.join(d, '.mock-prompts')).filter((f) => f.endsWith('.args.json')).map((f) => f.replace('.args.json', ''));
@@ -9050,7 +9053,16 @@ await test('1.0.77 R16: a worker whose role may run the tests may also run the p
   g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'harness');
   const hot = (node(h, ['.harness/visible.mjs', 'brief', '--goal', 'x', '--files', 'src/a.js']).stdout.match(/^Hotspots.*$/m) || [''])[0];
   assert(/src\/a\.js/.test(hot) && !/AGENTS\.md|CLAUDE\.md|\.gitignore|docs\/foundation/.test(hot), 'hotspots: ' + hot);
-  for (const x of [d, d2, d3, h]) fs.rmSync(x, { recursive: true, force: true });
+  // Python: plain test functions use pytest when it is installed (unittest found none and exited 5); a check that ran no tests is diagnosed as such
+  const { detectVerifyCmd, diagnoseVerifyFailure, which } = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'common.mjs')).href);
+  const py = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-py-'));
+  fs.mkdirSync(path.join(py, 'tests')); fs.writeFileSync(path.join(py, 'tests', 'test_a.py'), 'def test_a():\n    assert 1\n'); fs.writeFileSync(path.join(py, 'app.py'), 'x = 1\n');
+  const det = detectVerifyCmd(py, {});
+  assert(which('pytest') ? /-m pytest$/.test(det.cmd) : /-m unittest discover$/.test(det.cmd), 'python check: ' + det.cmd);
+  fs.writeFileSync(path.join(py, 'tests', 'test_b.py'), 'import unittest\n');
+  assert(/unittest discover$/.test(detectVerifyCmd(py, {}).cmd), 'a unittest file keeps unittest');
+  assert(diagnoseVerifyFailure('----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nNO TESTS RAN').category === 'NO_TESTS_FOUND', 'no tests diagnosed');
+  for (const x of [d, d2, d3, h, py]) fs.rmSync(x, { recursive: true, force: true });
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

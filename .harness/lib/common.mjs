@@ -954,6 +954,12 @@ export function detectVerifyCmd(root, config = {}) {
     }
     if (hasPythonTests()) {
       const pyBin = which('python3') ? 'python3' : (which('python') ? 'python' : 'python3');
+      // Plain `def test_…` functions are pytest tests: unittest finds none of them and exits 5 ("NO TESTS RAN"), which
+      // read as a failure of the agents' work (1.0.77 smoke test). Use pytest when it is installed and no test file
+      // uses unittest.
+      if (which('pytest') && pythonTestsArePytestStyle(root)) {
+        return { cmd: `${pyBin} -m pytest`, source: 'auto-detected from Python tests (plain test functions: pytest)', real: true };
+      }
       return { cmd: `${pyBin} -m unittest discover`, source: 'auto-detected from Python tests (unittest)', real: true };
     }
   }
@@ -1010,6 +1016,32 @@ export function isHarnessScaffold(file) { return HARNESS_SCAFFOLD_RE.test(String
  * .foundry.json). Right after install they were most of a small project's files (76 of 88 in a fresh Node project), so
  * the brief's file list and git hotspots showed skill layers instead of the person's code.
  */
+/** Do the project's Python test files use plain test functions only (no unittest)? Reads at most 30 files. */
+export function pythonTestsArePytestStyle(root) {
+  const found = [];
+  const look = (dir, depth) => {
+    if (found.length >= 30 || depth > 3) return;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || ['node_modules', 'venv', '.venv', '__pycache__', 'site-packages', 'dist', 'build'].includes(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) look(full, depth + 1);
+      else if (/^test_.*\.py$|_test\.py$/i.test(e.name)) found.push(full);
+    }
+  };
+  look(root, 0);
+  if (!found.length) return false;
+  let plain = false;
+  for (const f of found) {
+    let t = '';
+    try { t = fs.readFileSync(f, 'utf8').slice(0, 20000); } catch { continue; }
+    if (/\bimport unittest\b|\bfrom unittest\b|\bTestCase\b/.test(t)) return false;
+    if (/^\s*(?:async\s+)?def test_/m.test(t)) plain = true;
+  }
+  return plain;
+}
+
 export function harnessScaffoldTest(root) {
   const cache = new Map();
   return (file) => {
@@ -1504,6 +1536,8 @@ const DIAG_CATEGORIES = [
   ['PERMISSION_OR_ENV', /\b(?:EACCES|EPERM)\b|Permission denied|missing environment variable|env(?:ironment)? variable\s+\S+\s+not set|Must set [A-Z0-9_]+|\b(?:401|403)\s+(?:Unauthorized|Forbidden)\b|ECONNREFUSED|\bENOTFOUND\b|\bEAI_AGAIN\b/i],
   ['SYNTAX_OR_PARSE', /\b(?:SyntaxError|IndentationError|TabError)\b|Unexpected token|Unterminated string literal|Unexpected end of JSON input|JSON\.parse\b|\bParse error:|syntax error(?:\s+near|\s+at line|:)/i],
   ['TYPECHECK', /error TS\d{3,5}:|Type ['"][^'"]+['"] is not assignable to|Property ['"][^'"]+['"] does not exist on type|Argument of type ['"][^'"]+['"] is not assignable|\bmypy\b.*\berror:|\bpyright\b.*\berror:|\bcannot use .* as type\b/i],
+  // A check that found no tests at all (unittest exits 5, pytest exits 5): the check or the test layout is wrong, not the code.
+  ['NO_TESTS_FOUND', /\bNO TESTS RAN\b|\bRan 0 tests\b|\bno tests ran\b|\bcollected 0 items\b|\bNo test files found\b|\bno test files\b/i],
   ['TEST_ASSERTION', /\bAssertionError\b|\bERR_ASSERTION\b|\bAssertion failed\b|\bnot ok \d+\b|---\s*FAIL:|^\s*✖\s+\S|assert\.(?:equal|strictEqual|deepStrictEqual|ok|throws|rejects)\b|\bFAILED\s+[^\s]+::|\bFAIL\s+\S+\.(?:test|spec)\.|Expected[\s\S]{0,120}(?:Received|Actual|!==|to equal|to be)/m],
   ['RUNTIME_ERROR', /\b(?:ReferenceError|TypeError|RangeError|URIError|RuntimeError|ValueError|KeyError|AttributeError|ZeroDivisionError)\b|\bpanic:|UnhandledPromiseRejection|Uncaught\s+\w*Error/i]
 ];
@@ -1517,6 +1551,7 @@ const DIAG_HINTS = {
   PERMISSION_OR_ENV: 'Check file permissions, local env prerequisites, or network mocks without hardcoding secrets.',
   SYNTAX_OR_PARSE: 'Fix the syntax, delimiter, or JSON/config parse error at the referenced location.',
   TYPECHECK: 'Fix the type mismatch or interface signature across callers and definitions.',
+  NO_TESTS_FOUND: 'The check ran but found no tests, so it says nothing about the change. Fix the check command or the test layout (or ask the owner which check to use), then verify again.',
   TEST_ASSERTION: 'Inspect the failing assertion and fix the root cause (never skip or weaken assertions).',
   RUNTIME_ERROR: 'Inspect the stack trace, boundary checks, and null/undefined handling at the referenced line.',
   UNKNOWN: 'Read the failing command output carefully before making further changes.'
