@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-23T06:28:25.856Z","from":"cloud","to":"local","branch":"lab","head":"763674f78d22e8090b273488c11862b2c2bdbf9c","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-23 06:28 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-23T07:56:30.110Z","from":"cloud","to":"local","branch":"lab","head":"aa335d85d0ede25dd2d798a39b5836eaba2180cf","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-23 07:56 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: lab at 763674f78 (no upstream: nothing is pushed)
+- Branch: lab at aa335d85d (no upstream: nothing is pushed)
 - Uncommitted changes: none
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try 1.0.76 in a real project: npx github:sumtaimo/Agentic-Harness#lab . (or update), then node .harness/doctor.mjs --guard and --canary; a Go or Python project: node .harness/team.mjs adapt-scopes; then release
+Owner: try 1.0.78 in a real project (install from #lab or update): node .harness/doctor.mjs --guard and --canary; in a Go or Python project node .harness/team.mjs adapt-scopes; then release
 
 ## Notes from the last agent
 
-1.0.76 from an end-to-end smoke test in scratch Node/Python/Go projects and an update from 1.0.67: 7 fixes + doctor --guard. test 295+20, audit 27. Not tried in a real project, Cursor, Codex or Antigravity. Release is still 1.0.67 (17ffd37).
+1.0.76-1.0.78 from scratch-project smoke tests (Node, Python, Go, update from 1.0.67): 10 fixes, doctor --guard, R16 headless workers run the project's own check. test 296+20, audit 27. Waiting on real use: R14 Cursor failClosed, R15 xhigh default, R17 Claude Code git status asks. Not tried in a real project, Cursor, Codex or Antigravity. Release still 1.0.67 (17ffd37).
 
 ## Who does what
 
