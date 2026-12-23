@@ -1012,7 +1012,7 @@ if (!ARGS.includes('--no-adapt-scopes')) {
       allowSyncAgents
     });
     if (res.applied) {
-      const sig = [...(res.layout.rootCodeFiles || []), ...res.layout.extraCodeDirs, ...res.layout.extraStyleDirs, ...res.layout.extraTestDirs, ...res.layout.extraDocDirs].slice(0, 6).join(', ');
+      const sig = [...new Set([...(res.layout.rootCodeFiles || []), ...res.layout.extraCodeDirs, ...res.layout.extraStyleDirs, ...res.layout.extraTestDirs, ...res.layout.extraDocDirs])].slice(0, 6).join(', ');
       report.push(`adapted scopes in ${res.writtenFiles.join(', ')} for detected project layout (${sig || 'Go/Python test files'})`);
     }
   }

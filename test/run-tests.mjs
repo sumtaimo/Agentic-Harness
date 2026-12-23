@@ -9065,5 +9065,18 @@ await test('1.0.77 R16: a worker whose role may run the tests may also run the p
   for (const x of [d, d2, d3, h, py]) fs.rmSync(x, { recursive: true, force: true });
 });
 
+await test('1.0.79 layouts from real public repos: a doc/ folder with code is a code package (dev), test-d/ and *-tests/ are test folders (QA)', async () => {
+  const { detectProjectLayout } = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'governance.mjs')).href);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-layout-'));
+  const w = (rel, txt = 'x\n') => { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), txt); };
+  w('go.mod', 'module x\n'); w('doc/md_docs.go', 'package doc\n'); w('documentation/guide.md'); w('test-d/index.test-d.ts'); w('integration-tests/a.ts'); w('source/core.ts');
+  const l = detectProjectLayout(d);
+  assert(l.extraCodeDirs.includes('doc') && !l.extraDocDirs.includes('doc'), 'doc/ with Go code is code: ' + JSON.stringify(l));
+  assert(l.extraDocDirs.includes('documentation'), 'documentation/ with markdown stays docs');
+  assert(l.extraTestDirs.includes('test-d') && l.extraTestDirs.includes('integration-tests') && !l.extraCodeDirs.includes('test-d'), 'test folders by name: ' + JSON.stringify(l.extraTestDirs));
+  assert(l.extraCodeDirs.includes('source'), 'source/ is code');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

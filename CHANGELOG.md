@@ -10,6 +10,23 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.79 — 2026-12-23
+
+This round installed the harness, as a new user would, into four public open-source repositories cloned into a scratch
+folder (a TypeScript library with a `source/` layout, a Python CLI library with a `src/` layout and uv, a Go library with
+its code at the top, and a pnpm monorepo). Nothing was sent to those projects. What it found:
+- **A `doc/` folder that holds code is a code package, not documentation.** The Go library keeps its doc generators in
+  `doc/*.go`, and the layout check gave that folder to `lead-ba` (the analyst, who may write docs only), so no developer
+  could change it. A `doc/` or `documentation/` folder now counts as docs only when it holds no code.
+- **Test folders are recognized by name.** `test-d/` (type tests), `integration-tests/`, `e2e_tests/` and the like went to
+  `lead-dev` as code; they now go to `lead-qa` as test folders.
+- The install line "adapted scopes … for detected project layout (…)" no longer names a folder twice.
+- Who is affected: new installs, and existing projects that run `node .harness/team.mjs adapt-scopes`. No config,
+  permission, hook or charter default change. Still waiting (ROADMAP R18): fixture files inside nested `__tests__/`
+  folders of a monorepo stay with `lead-dev`.
+
+**សង្ខេបជាភាសាខ្មែរ:** សាកលើ repo សាធារណៈ ៤ (TS, Python, Go, monorepo)។ folder `doc/` ដែលមាន code ឥឡូវជា code (lead-dev) មិនមែនឯកសារ។ folder test ដូចជា `test-d/` ទៅ lead-qa។
+
 ## 1.0.78 — 2026-12-23
 
 More from the scratch-project smoke test (a Python project updated from 1.0.67):

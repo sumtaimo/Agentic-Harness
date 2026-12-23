@@ -1305,6 +1305,7 @@ const STD_DEV_DIRS = new Set(['src']);
 const STD_DOC_DIRS = new Set(['docs']);
 const STD_TEST_DIRS = new Set(['tests', 'test', '__tests__']);
 const EXTRA_DOC_DIRS = new Set(['documentation', 'doc']);
+const TEST_DIR_NAME_RE = /^(?:tests?|specs?)[-_][a-z0-9]+$|^[a-z0-9]+(?:[-_][a-z0-9]+)*[-_](?:tests?|specs?)$/i;
 const EXTRA_TEST_DIRS = new Set(['spec', 'specs', 'e2e', 'cypress', 'playwright', 'unit_tests']);
 const STYLE_ONLY_DIR_NAMES = new Set(['styles', 'style', 'css', 'scss', 'less', 'theme', 'themes']);
 const BACKEND_ONLY_DIRS = new Set(['server', 'api', 'cmd', 'internal', 'pkg', 'backend', 'worker', 'workers', 'prisma', 'db', 'migrations']);
@@ -1389,9 +1390,11 @@ export function detectProjectLayout(root = ROOT) {
     if (st.hasUi || st.hasStyle) hasUi = true;
 
     if (STD_DOC_DIRS.has(name)) continue;
-    if (EXTRA_DOC_DIRS.has(name)) { extraDocDirs.push(name); continue; }
+    // A doc/ folder that holds code is a code package (Go's cobra keeps its doc generators in doc/*.go), not docs.
+    if (EXTRA_DOC_DIRS.has(name) && !st.hasCode) { extraDocDirs.push(name); continue; }
     if (STD_TEST_DIRS.has(name)) continue;
-    if (EXTRA_TEST_DIRS.has(name)) { extraTestDirs.push(name); continue; }
+    // test-d/ (type tests), integration-tests/, e2e_tests/: test folders by name, so they go to QA, not dev.
+    if (EXTRA_TEST_DIRS.has(name) || TEST_DIR_NAME_RE.test(name)) { extraTestDirs.push(name); continue; }
 
     if (STYLE_ONLY_DIR_NAMES.has(name)) {
       if (st.hasStyle || st.fileCount > 0) extraStyleDirs.push(name);
