@@ -1494,6 +1494,8 @@ function rankAutoLessons(allAuto, query, autoRoom) {
 }
 
 const DIAG_CATEGORIES = [
+  // Changes outside the assigned files: the check never ran, so "read the failing command output" pointed nowhere.
+  ['SCOPE_VIOLATION', /not inside any lead's assigned files|is outside (?:worker \S* ?)?targetFiles|outside (?:the |its |your )?assigned files/i],
   ['PATCH_SAFETY', /PATCH_SAFETY|Safety gate BLOCKED|leaked .* in .*\(redacted\)|unresolved merge conflict marker|merge conflict marker/i],
   ['COMMAND_NOT_FOUND', /\bcommand not found\b|is not recognized as an internal or external command|not recognized as the name of a cmdlet|\bspawn\s+\S+\s+ENOENT\b|\bENOENT\b.*(?:spawn|exec)|exit code 127\b/i],
   ['MISSING_DEPENDENCY', /Cannot find module\s+['"]|ERR_MODULE_NOT_FOUND|ModuleNotFoundError:\s*No module named|\bImportError:|Cannot resolve\s+['"]|Module not found:|could not find package|no required module provides package|failed to resolve import/i],
@@ -1506,6 +1508,7 @@ const DIAG_CATEGORIES = [
 ];
 
 const DIAG_HINTS = {
+  SCOPE_VIOLATION: 'No check ran: files were changed outside the assignments. Restore them (or move that work to the lead that owns them, or ask the owner to allow those files), then verify again.',
   PATCH_SAFETY: 'Remove leaked credentials/tokens or resolve git conflict markers before re-verifying.',
   COMMAND_NOT_FOUND: 'Check CLI/tool installation, PATH, or the script/check command.',
   MISSING_DEPENDENCY: 'Check module import paths, relative extensions, and installed packages.',

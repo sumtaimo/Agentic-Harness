@@ -10,6 +10,58 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.76 — 2026-12-23
+
+This round started with an end-to-end smoke test: the harness installed as a new user would into fresh scratch projects
+(Node, Python, Go), the whole editor flow walked (doctor, brief, done contract, verify at light, standard and strict,
+browser and human evidence, handoff, pickup --check, memory lint and budget, the guard in each app's call shape) and an
+update from the released 1.0.67. These are scratch projects, not a real product, a real Cursor or a real Codex session.
+
+- **Handoff no longer cuts the first letter off a changed file.** `HANDOFF.md` listed `src/math.js` as `rc/math.js`
+  when a changed tracked file came first in `git status` (the output was trimmed, which ate the leading space). It now
+  reads git the same way the rest of the harness does, so the other side sees the real file names.
+- **An update refreshes the slash commands nobody edited.** The installer knew an untouched command only from a hand-kept
+  list of old fingerprints, and that list missed the released 1.0.67 `run.md` and `simple.md`: an update kept the old
+  files and called them "customized", so projects never got the 1.0.72 report wording. The missing fingerprints are
+  added, and `MANIFEST.json` now records the fingerprint of every command it installs (`"stock"`), so from now on an
+  untouched command is recognized without the list.
+- **An update says it is an update.** It prints `Updated the agentic harness … (1.0.67 → 1.0.76)` and a two-line tail
+  (run doctor, commit the updated files) instead of the first-install headline and steps (`--verbose` shows them). The
+  first install now also says to commit the new harness files.
+- **doctor is calmer and more exact.** Right after an install or update, the harness's own uncommitted files (such as
+  `.gitignore`, `AGENTS.md`, `.claude/`) are a note to commit them, not a warning; a warning about your own uncommitted
+  work now names the files. A project installed from the lab, newer than the latest release, is told so instead of
+  "is the latest release".
+- **A scope violation is diagnosed as one.** When a lead changed files outside its assignment, the report said
+  "Category: UNKNOWN … read the failing command output", though no check had run. It now says `SCOPE_VIOLATION` and
+  what to do (restore the files, or move the work to the lead that owns them).
+- **Top-level Go and Python code gets an owner.** A project with `main.go`, `app.py` or `manage.py` at the top had no lead
+  that owned them, so nothing could be delegated (assign refused, `team.mjs adapt-scopes` saw nothing to change). The
+  layout check now gives each top-level code file, by its exact name, to `lead-dev` (tests such as `main_test.go` or
+  `test_app.py` to `lead-qa`) and adds it to the charter's `allowedPaths`. Config and packaging files (`*.config.*`,
+  `setup.py`, …) stay unowned. New installs get this at once; an existing project previews it with
+  `node .harness/team.mjs adapt-scopes` and the owner applies it with `--apply`. `brief` now warns about any allowed file
+  that no lead owns.
+- **Leads are told the project's real check.** A lead prompt always said "check your work with `npm test`", even in a
+  Go or Python project; it now names the run's own check (`go test ./...`, `python3 -m unittest discover`, …).
+- **Guard self-test: `node .harness/doctor.mjs --guard` (from today's reading).** Forum reports from Cursor users
+  (Sep–Oct 2026, forum.cursor.com) show hooks receiving a different call shape than Claude Code sends (`Shell`, an empty
+  `cwd`, the folder only in `workspace_roots`), which made other people's pre-tool gates fail open. The self-test sends
+  the guard eight calls in each app's own shape and shows each blocked step (and `git status` let through); a guard that
+  cannot run is a failure. No AI is asked, no quota is spent. It shows the guard works in this project; `--canary` and a
+  first real session show that the app calls it. The guard also takes the project folder from `workspace_roots` or
+  `CURSOR_PROJECT_DIR` when Cursor sends an empty `cwd`.
+- **Clean-up.** New installs no longer get the three `.gitignore` lines of the removed Skill Foundry caches (an update
+  already deletes those files); one unused export removed.
+- Who is affected: everyone who updates. Config, permission and hook defaults: unchanged. Charter: in a new project with
+  top-level code files, `allowedPaths` now names them (undo: remove them from `- allowedPaths:` in `.harness/charter.md`). `MANIFEST.json` gains
+  a `"stock"` field (written by the installer, read only by the next update). Not tried in a real project or a real
+  Cursor, Codex or Antigravity session.
+
+**សង្ខេបជាភាសាខ្មែរ:** សាក harness ពីដើមដល់ចប់ក្នុង project គំរូ (Node, Python, Go) ហើយជួសជុល ៧ ចំណុច: HANDOFF លែងកាត់អក្សរដំបូងនៃឈ្មោះ file,
+update ប្តូរ slash command ដែលគ្មាននរណាកែ, update និយាយថា "Updated", doctor ស្ងាត់ជាង, scope violation បង្ហាញត្រឹមត្រូវ,
+code នៅខាងលើ project (main.go, app.py) មាន lead ម្ចាស់, lead ដឹង check ពិតរបស់ project។ ថ្មី: `doctor --guard` សាក guard តាមទម្រង់ app នីមួយៗ ដោយមិនចំណាយ quota។
+
 ## 1.0.75 — 2026-12-22
 
 - **Thinking effort per tier for Claude Code workers.** A model in `profiles.claude.models` can now carry an effort, like

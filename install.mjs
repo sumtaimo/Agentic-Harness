@@ -84,13 +84,32 @@ const sha256Norm = (text, trimEnd = false) => {
 // SHA-256 digests (LF-normalized, exact or trimEnd) of historical template stock files so upgrades refresh untouched
 // template commands, agents, roles, starter-stub spec-writer, and team configs while keeping any file the user edited.
 const OLD_STOCK_SHA = {
+  '.claude/commands/harness.md': [
+    '558406ed72338a9faf4d223393609789b3e991c62837c801a5d7313ed2c75e8b' // 1.0.75 (last version before MANIFEST stock)
+  ],
+  '.claude/commands/harness/tick.md': [
+    '51f85b6bf83209df1ab28934f017d5da8c9a2e17d862699d245d75eef6b2ac89' // 1.0.75 (last version before MANIFEST stock)
+  ],
+  '.claude/commands/harness/team.md': [
+    '64ed04321222842af5b406162bff0ea71f70f909440dac2c8e43ebe2e12d0305' // 1.0.75 (last version before MANIFEST stock)
+  ],
+  '.claude/commands/harness/doctor.md': [
+    '8d35dbab3c39382872632e3dff609a2ec1f9986dbeb1b60094b4292fdf36b2c3' // 1.0.75 (last version before MANIFEST stock)
+  ],
+  '.claude/commands/harness/simple.md': [
+    'cb2bba29ee5e87fabe19cdb8c338c0e05241eecbd75460648d44df7322e64baa', // 1.0.75 (last version before MANIFEST stock)
+    '12b42dfe47591fb4fbd33c13efc09283fcb40b6a19238f8fedfd7eae5f3d0ae4',
+    '8925f87215273f30ba95c4267a3ac08e0b7d20f6b30e2d824c4767c1c6533071' // before 1.0.76 (released)
+  ],
   '.harness/roles/po-architect.json': [
     '5f7043053df3dc0f7e8ed09dbb1e2fc2bef7efae5a175c2de875658605ca676a' // 1.0.53
   ],
   '.claude/commands/harness/hunt.md': [
+    '7749bbfb78ed1b54d89d3265b173ad9d45de362cd9fbb6905b24cdcd9990dd9e', // 1.0.75 (last version before MANIFEST stock)
     '11a8491cea86e72794e9b79d12990c714029d8ea334deaf037beb7589e862a16' // 1.0.53
   ],
   '.claude/commands/harness/auto.md': [
+    '3b6852028fb0ee44fcbdfaeaafa244ec11f76399c57c6dd01dedce97b539262b', // 1.0.75 (last version before MANIFEST stock)
     '19b4b2f1d90f7e6ee47503c4f2dc95ebb3cf2206dbd482c2cf053c4270a5ca7e',
     '1be2268cc11063f942eafc26e00a9fa773c28009191829503acf6bfc9ec76573',
     '8c325913846a044e09e68009c1488c9e4f05bd89c9ac71ff1daf84f412729256',
@@ -98,11 +117,17 @@ const OLD_STOCK_SHA = {
     '4dab7140e989011db502380e2da0f1ae3a64b3bfc6924093146cda561e0c9854' // 1.0.53
   ],
   '.claude/commands/harness/feature.md': [
+    'a19271acd5a69ff6f66d344cf4fe5ffa7f87560ce355e7fe6d5c3640513ef05f', // 1.0.75 (last version before MANIFEST stock)
     'd1cf928ce5c83102d1461d2a2f570dd3336d7772f0f2c92a08dc28dec886287a',
     'e2179afc046732fa3b3835f84369a2ab9c48eba3681e64e2e308b4ab2de3a67b',
     'cb6854f1e5d12326bda186771ac1642ab7a5bcc853cb62be531a87261725db3b' // 1.0.53
   ],
   '.claude/commands/harness/run.md': [
+    'd0067aed9b5b78ae99aaf5c7302177de23dacb609c9317c6143f1b6510b409d9', // 1.0.75 (last version before MANIFEST stock)
+    '07dbee47b8f0957bd1d95329f36014750452a4897ed43598f71f34fef52f2d59', // before 1.0.76 (released)
+    'a0fb1b3580304bb4eb24bfd33dcde6de5e207f2c8c60b1251fd9459d885144fa', // before 1.0.76 (released)
+    'b0a01b5757155531e51621c2d021d026fac416ad13c3ecf94a68aec257acddb9', // before 1.0.76 (released)
+    'f4614baadf54996495d5ac317c1815d8ed5cb4e1fa3bd605bbfd839841af3370', // before 1.0.76 (released)
     '91e4348f14b366adfd2f8af15d3424e91009b7c0773eb6e596b4339379a34e25',
     '11a112248a02bc6d5f409f7d11dbd8dff96ed8edf24c45f94969f3692a31868f',
     '92376ff17b4d48b6065cff8e5e847241e9c3958a0f0a7521048ff495d384af27',
@@ -128,16 +153,19 @@ const OLD_STOCK_SHA = {
     'c1ca0ffca13f768b565d8d301bd6611b9b386cfef3280afcfa4f19acacd2b871' // 1.0.53
   ],
   '.claude/commands/harness/sessions.md': [
+    'abfdf4ec6923306c4e45bbfd1e4bc0a7eee3b28cb99aa887ff13196d632962a5', // 1.0.75 (last version before MANIFEST stock)
     'cd5efa9437aece54154318230068435d9538b00b892d9475c217a269e54a355e',
     '98c49432ea7c4cfa9ea0c2dbf9e384aa2cb4b31e793f261d73dc7c6d49806ab3',
     '79540a01e717c84071ed8a808d98f99c3010fbce010cc74859a04bb5a010c82d',
     'eee2f14e541f1c6995b389c4a3bd2f250aabfb3e9bc2b7255e9b29c9fbb84a74'
   ],
   '.claude/commands/harness/status.md': [
+    '11ec76c44927dab8588ee958d7f0ff30458b65ae25b6a5d4f6005d021bade39b', // 1.0.75 (last version before MANIFEST stock)
     '5e865ff3bd1b7b5ba8c97c3f942a8bc26e1ab150042e43938c7969f7cceb785d',
     'bcd159d75d4128f8be9ad6de20a9bd858eb792aa3170af58e797c2546cdee6d0'
   ],
   '.claude/commands/harness/teach.md': [
+    'aa28a003e652b14df8a187bf738e59482ed15231deb8d0e7b1268153d5562303', // 1.0.75 (last version before MANIFEST stock)
     'a81b898b133eb87481618f4df3736a2abc9ca8e246b18e7f8fa129add2518668',
     'b4a0af7f0b8ed456953246ef47344ad8b6971dd578055566265f400e859abed2',
     '86e335b5580db76378eebaad838cf1e62273e2a393ca20287cb5aee3e9de8615',
@@ -567,6 +595,9 @@ let upgradedFrom = null; let upgradedTo = null; // for the "what's new" summary 
 const agentsMdHash = (t) => crypto.createHash('sha256').update(String(t).replace(/\r\n?/g, '\n').replace(/^<!-- agentic-harness -->\n/, '').replace(/^# .*\n/, '').trim()).digest('hex').slice(0, 16);
 const PAST_AGENTS_MD = new Set(["ca53bf1fdff46b0a", "f22240d7d15414c2", "8dc6feea081980f1", "5372bf8a9d57d0cc", "cb5ce43f2b2ae79c", "a64dc23e8f06514f", "5dc6aaa2cd518dd3", "9b6f4307dc3d9423", "b6570d76960e7b6a", "2cf6acc9a1cd9936", "db3caf2c74b59f05", "cb3edc4c8c8e2bb5", "acc483c05f0dff82", "d584836bec3502be", "3b610cc9b0af6ad7", "18d2177f40b41ebd", "ed54c9c70a46b6b6", "3d3051be04b74f98", "0edc4f87d143462c", "19cbce75e05bdf66", "f14cb4eb8c4bf8fc", "49631ca402b10a85", "208472c29565cb17", "01205ecda772881c", "008899765e74cd71", "03c34f8ac2c369d9", "4f1bd44f87135fe9", "68298da03e2fc7c8", "c572bf2bef0295d3", "8a9f4135b689f944", "7a3cd9b37e1d796e", "31971be8b247788a", "2f2b6af56e97395c", "cd3ead88fe787acc", "253f1df8408bad7d", "9c065802010f9357", "ee3dc0ba9374e34b", "04615bf31d293e37", "68d01f7707715ed7", "e263df686eb309fb", "a78da0ed3f055786", "a82e2d7504f083b7", "e8c393d945201e15", "bf8ac8150c245b99", "ce81180c809753cc", "714478b5b93e4ea9", "2bdba1551836028a", "007709fc33080a40", "1d067a9d916fc292", "6671e3bbd89e5197"]);
 let PREV_AGENTS_MD = '';
+// Fingerprints of the stock .claude/commands files the last install wrote (MANIFEST.json "stock", since 1.0.76). A command that
+// still has its recorded fingerprint was never edited, so an update refreshes it, without a hand-kept list of old hashes.
+let PREV_STOCK = {};
 // Core files a newer harness no longer ships (Skill Foundry's lib/skill-fetch.mjs and lib/foundry-check.mjs, 1.0.59):
 // before, an update left them behind, and the new MANIFEST counted them as core. Now a file is removed when the last
 // install recorded it and nobody changed it since (its fingerprint still matches). One that was changed is kept, and
@@ -583,6 +614,12 @@ let PREV_AGENTS_MD = '';
     }
   }
 }
+/** { '.claude/commands/<file>.md': sha256 } of the commands this template ships. */
+function stockCommandHashes(root) {
+  const dir = path.join(root, '.claude', 'commands');
+  const walk = (d, rel = '') => { try { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), `${rel}${e.name}/`) : e.name.endsWith('.md') ? [`${rel}${e.name}`] : [])); } catch { return []; } };
+  return Object.fromEntries(walk(dir).sort().map((rel) => [`.claude/commands/${rel}`, sha256Norm(fs.readFileSync(path.join(dir, rel), 'utf8'), false)]));
+}
 const stockAgentsMd = (t) => PAST_AGENTS_MD.has(agentsMdHash(t)) || (PREV_AGENTS_MD && agentsMdHash(t) === PREV_AGENTS_MD);
 {
   const version = (() => { try { return JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8')).version; } catch { return null; } })();
@@ -594,7 +631,9 @@ const stockAgentsMd = (t) => PAST_AGENTS_MD.has(agentsMdHash(t)) || (PREV_AGENTS
   const same = before && before.template === 'agentic-harness' && before.version === version && JSON.stringify(before.files) === JSON.stringify(files) && typeof before.installedAt === 'string';
   if (before?.version && version && before.version !== version) { upgradedFrom = before.version; upgradedTo = version; }
   if (typeof before?.agentsMd === 'string') PREV_AGENTS_MD = before.agentsMd;
-  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files, agentsMd: agentsMdHash(fs.readFileSync(path.join(SRC, 'AGENTS.md'), 'utf8')) }, null, 2)}
+  if (before?.stock && typeof before.stock === 'object') PREV_STOCK = before.stock;
+  const stock = stockCommandHashes(SRC);
+  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files, agentsMd: agentsMdHash(fs.readFileSync(path.join(SRC, 'AGENTS.md'), 'utf8')), stock }, null, 2)}
 `);
   report.push('wrote  .harness/MANIFEST.json (fingerprints of the harness core)');
 }
@@ -716,7 +755,7 @@ else {
       const tplRaw = fs.readFileSync(s, 'utf8');
       if (sha256Norm(curRaw, false) === sha256Norm(tplRaw, false)) {
         report.push(`kept   .claude/${rel} (already existed)`);
-      } else if (matchesStock(keyPosix, curRaw)) {
+      } else if (matchesStock(keyPosix, curRaw) || PREV_STOCK[keyPosix] === sha256Norm(curRaw, false)) {
         fs.copyFileSync(s, d);
         report.push(`update .claude/${rel} (untouched template command -> latest workflow)`);
       } else {
@@ -973,7 +1012,7 @@ if (!ARGS.includes('--no-adapt-scopes')) {
       allowSyncAgents
     });
     if (res.applied) {
-      const sig = [...res.layout.extraCodeDirs, ...res.layout.extraStyleDirs, ...res.layout.extraTestDirs, ...res.layout.extraDocDirs].slice(0, 6).join(', ');
+      const sig = [...(res.layout.rootCodeFiles || []), ...res.layout.extraCodeDirs, ...res.layout.extraStyleDirs, ...res.layout.extraTestDirs, ...res.layout.extraDocDirs].slice(0, 6).join(', ');
       report.push(`adapted scopes in ${res.writtenFiles.join(', ')} for detected project layout (${sig || 'Go/Python test files'})`);
     }
   }
@@ -984,7 +1023,11 @@ if (!ARGS.includes('--no-adapt-scopes')) {
 // Skills an earlier install put in the project are never touched: they keep working through their pointers.
 if (ARGS.includes('--with-skills') || ARGS.includes('--no-skills')) report.push('note   --with-skills / --no-skills do nothing any more: the harness no longer installs Skill Foundry skills. Add your own skill to .agents/skills/ or .claude/skills/, then: node .harness/team.mjs link-skill <its folder> --roles <ROLE>');
 
-console.log(`Installed the agentic harness into ${target}\n`);
+// An update says so (an "Installed" headline and the first-time steps read as if the project started over).
+const isUpdate = Boolean(preManifestVersion);
+console.log(isUpdate
+  ? `Updated the agentic harness in ${target}${upgradedFrom && upgradedTo ? ` (${upgradedFrom} → ${upgradedTo})` : ` (already ${preManifestVersion}: files refreshed, nothing new)`}\n`
+  : `Installed the agentic harness into ${target}\n`);
 // Say just enough (clig.dev): one line per group of the harness's own files, every other line as it is (files the person
 // fills in, their own files merged, warnings). --verbose lists every file.
 {
@@ -1013,11 +1056,15 @@ console.log(`Installed the agentic harness into ${target}\n`);
   });
   if (!VERBOSE && counts.size) console.log('  (add --verbose to list every file)');
 }
-console.log(`
+if (isUpdate && !VERBOSE) console.log(`
+Done. Next: node .harness/doctor.mjs, then commit the updated harness files (git status lists them) so teammates and every AI
+get the same version. Your config, charter, team, backlog and memory were kept. (--verbose shows the first-time steps.)`);
+else console.log(`
 Done. Your project now has the agentic harness. The workflow:
   human -> controller (task, charter, backlog, team) -> orchestrator (your editor session) -> named agents -> verify -> report to you
 Next steps:
-  1. Check the setup:  node .harness/doctor.mjs
+  1. Check the setup:  node .harness/doctor.mjs, then commit the new harness files (git status lists them), so your
+     teammates and every AI tool get them too.
      (Working in your editor needs nothing more. Only background runs need one AI tool allowed once, with your own quota:
       node .harness/engines.mjs)
   2. Tell it about the project in plain words: the "(fill me)" lines in .harness/charter.md ("Project objectives") and in

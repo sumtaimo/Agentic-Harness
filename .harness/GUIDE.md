@@ -336,6 +336,10 @@ Rules for you when dispatching:
   `AGENTS.md` ends with an app check word; `node .harness/doctor.mjs --canary` asks Claude Code, Codex and Gemini CLI for
   it (one short question each, a little quota) to show which apps really load the harness rules, and tells you how to
   ask Cursor, Copilot, Antigravity and Windsurf yourself.
+- **Guard self-test (1.0.76, free):** `node .harness/doctor.mjs --guard` sends the harness guard a few tool calls in each
+  app's own shape (Claude Code, Cursor's `Shell` with an empty `cwd`, Codex's `apply_patch`, Antigravity's `toolCall`) and
+  shows that edits to `.env` and `.git/`, a shell write to `.env` and `git reset --hard` are blocked while `git status`
+  passes. It proves the guard runs in this project; the canary and one real session show that the app calls it.
 - On `HALTED_HITL_REQUIRED` or `REJECTED`: do **not** silently retry. The scoped files have
   already been restored. Explain the last error (from the session note, or
   `.harness/failed/<id>-<time>.trace.txt`) and ask the user what to do.
@@ -398,7 +402,7 @@ The harness can also work **on the user's behalf** from a backlog, inside the li
 | `.harness/daemon.mjs` | the controller + live screen (HUD) |
 | `.harness/dispatch.mjs` | put a job in the inbox (`--help` for options) |
 | `.harness/memory.mjs` | remember (`--when` scope) / scope / learn / promote / list / forget / forget-auto / context (`--goal`, `--files`) / lint / budget / sessions |
-| `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity; `--canary` asks each installed AI app for the `AGENTS.md` check word) · current state |
+| `.harness/doctor.mjs` · `status.mjs` | setup check (incl. duplicate `agy` PATH guard & cross-tool rule parity; `--canary` asks each installed AI app for the `AGENTS.md` check word; `--guard` runs the guard self-test) · current state |
 | `.harness/config.json` | engines, max cycles, timeouts, worktrees, auto git commit |
 | `.harness/memory/` | `profile.md` (shared project profile), `lessons.md`, `PLAN.md` / `ROADMAP.md` / `HANDOFF.md` (committed); `me.md` (each person's own profile and hats), `auto-lessons.md`, `sessions/` (git-ignored) |
 | `.harness/inbox/` → `completed/` or `failed/` | job files (`failed/` also has `.trace.txt`) |

@@ -1353,7 +1353,14 @@ function scanDirStats(rootDir, relDir) {
  * Inspect top-level folders and language manifests under `root` without mutating anything.
  * Identifies extra code, test, doc, and style folders outside template defaults (`src`, `docs`, `tests`, `test`, `__tests__`).
  */
+// Code files at the top of the project (main.go, app.py, manage.py): many Go and Python projects keep them there, and
+// with no lead owning them a task on them could not be delegated at all. Config and packaging files stay unowned.
+const ROOT_CODE_EXT_RE = /\.(?:go|py|rs|rb|php|java|kt|cs|js|mjs|cjs|ts|tsx|jsx)$/i;
+const ROOT_NOT_CODE_RE = /(?:^|[.-])config\.|^(?:setup|noxfile|fabfile|gulpfile|gruntfile|webpack|rollup|vite|vitest|jest|babel|eslint|prettier|tailwind|postcss|next|nuxt|svelte|astro|playwright|cypress|karma|metro|install)\b|\.d\.ts$/i;
+export const ROOT_TEST_NAME_RE = /^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[a-z]+$|^conftest\.py$/i;
+
 export function detectProjectLayout(root = ROOT) {
+  const rootCodeFiles = [];
   const extraCodeDirs = [];
   const extraTestDirs = [];
   const extraDocDirs = [];
@@ -1367,6 +1374,12 @@ export function detectProjectLayout(root = ROOT) {
   try { top = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { top = []; }
 
   for (const e of top) {
+    if (e.isFile() && !e.name.startsWith('.') && ROOT_CODE_EXT_RE.test(e.name) && !ROOT_NOT_CODE_RE.test(e.name) && rootCodeFiles.length < 40) {
+      rootCodeFiles.push(e.name);
+      if (/\.go$/i.test(e.name)) hasGo = true;
+      if (/\.py$/i.test(e.name)) hasPy = true;
+      continue;
+    }
     if (!e.isDirectory() || e.name.startsWith('.') || LAYOUT_SKIP_DIRS.has(e.name)) continue;
     const name = e.name;
     const st = scanDirStats(root, name);
@@ -1401,6 +1414,7 @@ export function detectProjectLayout(root = ROOT) {
   }
 
   return {
+    rootCodeFiles,
     extraCodeDirs,
     extraTestDirs,
     extraDocDirs,
@@ -1493,8 +1507,7 @@ export function planScopeAdaptation(root = ROOT, { team = null, roles = null, ch
       const added = [];
       for (const g of candidates) {
         if (!isSafeGlob(g)) continue;
-        const rootFolder = `${g.split('/')[0]}/**`;
-        addCharterPath(rootFolder);
+        addCharterPath(g.includes('/') ? `${g.split('/')[0]}/**` : g); // a top-level file is allowed by its own name
         if (coveredBy(g, lead.scope) || conflictsOtherLead(lead, g)) continue;
         const roleGlob = roleGlobFor(g);
         const canFitRole = roleObj && (
@@ -1519,6 +1532,12 @@ export function planScopeAdaptation(root = ROOT, { team = null, roles = null, ch
     // 2. Dev code folders
     if (layout.extraCodeDirs.length) {
       addLeadGlobs(leadDev, layout.extraCodeDirs.map((d) => `${d}/**`));
+    }
+
+    // 2b. Code files at the top of the project, each by its exact name: tests to QA, the rest to dev
+    if (layout.rootCodeFiles?.length) {
+      addLeadGlobs(leadDev, layout.rootCodeFiles.filter((f) => !ROOT_TEST_NAME_RE.test(f)));
+      addLeadGlobs(leadQa, layout.rootCodeFiles.filter((f) => ROOT_TEST_NAME_RE.test(f)), { expandRole: allowTeam });
     }
 
     // 3. UX style globs

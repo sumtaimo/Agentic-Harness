@@ -11,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { DIRS, ROOT } from './common.mjs';
+import { DIRS, ROOT, gitStatusEntries } from './common.mjs';
 
 export const PLAN_FILES = {
   plan: path.join(DIRS.memory, 'PLAN.md'),
@@ -305,7 +305,8 @@ export function gitFacts() {
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
   const upstream = git(['rev-parse', '--abbrev-ref', '@{upstream}']);
   const counts = upstream ? (git(['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) || '').split(/\s+/).map(Number) : null;
-  const dirty = (git(['status', '--porcelain', '-uall']) || '').split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => !f.startsWith('.harness/memory/HANDOFF.md'));
+  // Not git()'s trimmed output: trimming takes the leading space of " M src/a.js" and cut "s" off the first path.
+  const dirty = (gitStatusEntries(ROOT) || []).map((e) => e.file).filter((f) => !f.startsWith('.harness/memory/HANDOFF.md'));
   return { head, short: head.slice(0, 9), branch, upstream, behind: counts ? counts[0] : null, ahead: counts ? counts[1] : null, dirty };
 }
 

@@ -8947,5 +8947,82 @@ await test('1.0.75 thinking effort per tier for Claude Code: alias@effort adds -
   fs.rmSync(p, { recursive: true, force: true });
 });
 
+await test('1.0.76 smoke-test fixes: handoff keeps the first letter of a changed file, an update refreshes untouched commands (MANIFEST stock), says Updated, doctor on lab installs and harness-only changes, scope-violation diagnosis, top-level Go/Python code gets owners, leads are told the real check', async () => {
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const commit = (cwd, m) => { g(cwd, 'add', '-A'); g(cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', m); };
+  const install = (dir, extra = []) => spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), dir, '--no-auto-assign', ...extra], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  // 1. a modified tracked file listed first in git status kept its first letter ("src/a.js" was written as "rc/a.js")
+  const d = sandbox();
+  fs.mkdirSync(path.join(d, 'src')); fs.writeFileSync(path.join(d, 'src', 'a.js'), '1\n');
+  g(d, 'init', '-q'); commit(d, 'base');
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), '2\n');
+  node(d, ['.harness/plan.mjs', 'handoff', '--next', 'n'], { HARNESS_SIDE: 'cloud' });
+  const h = fs.readFileSync(path.join(d, '.harness', 'memory', 'HANDOFF.md'), 'utf8');
+  assert(/: src\/a\.js/.test(h) && !/: rc\/a\.js/.test(h), 'handoff names src/a.js: ' + h);
+  // 2. an update refreshes a command the person never edited, and keeps one they did
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-upd-'));
+  g(p, 'init', '-q'); fs.writeFileSync(path.join(p, 'README.md'), 'x\n'); commit(p, 'base');
+  let r = install(p);
+  assert(/^Installed the agentic harness/m.test(r.stdout) && /commit the new harness files/.test(r.stdout), 'fresh install headline and commit step: ' + r.stdout);
+  const man = json(path.join(p, '.harness', 'MANIFEST.json'));
+  assert(man.stock && man.stock['.claude/commands/harness/run.md'] && Object.keys(man.stock).length >= 10, 'MANIFEST records the stock commands: ' + JSON.stringify(man.stock));
+  const runMd = path.join(p, '.claude', 'commands', 'harness', 'run.md'); const simpleMd = path.join(p, '.claude', 'commands', 'harness', 'simple.md');
+  const shipped = fs.readFileSync(runMd, 'utf8');
+  // as if an older template had shipped this text: the manifest of that install recorded its fingerprint
+  const older = shipped.replace('Verify.', 'Verify (old wording).');
+  fs.writeFileSync(runMd, older);
+  const m2 = json(path.join(p, '.harness', 'MANIFEST.json')); m2.version = '1.0.1'; m2.stock['.claude/commands/harness/run.md'] = crypto.createHash('sha256').update(older).digest('hex');
+  fs.writeFileSync(path.join(p, '.harness', 'MANIFEST.json'), JSON.stringify(m2, null, 2));
+  fs.writeFileSync(simpleMd, fs.readFileSync(simpleMd, 'utf8') + '\nMy own line.\n');
+  r = install(p);
+  assert(/^Updated the agentic harness in .* \(1\.0\.1 → /m.test(r.stdout) && /commit the updated harness files/.test(r.stdout) && !/Ask for work in plain words/.test(r.stdout), 'update headline and short tail: ' + r.stdout);
+  assert(fs.readFileSync(runMd, 'utf8') === shipped, 'the untouched command was refreshed');
+  assert(/My own line\./.test(fs.readFileSync(simpleMd, 'utf8')) && /simple\.md \(already existed; customized\)/.test(install(p, ['--verbose']).stdout), 'the edited command was kept');
+  // the released 1.0.67 run.md (the hand-kept list missed it) is refreshed too
+  fs.writeFileSync(runMd, shipped.replace('<the first line of their report, as they wrote it>', '<their one-line report>'));
+  install(p);
+  assert(fs.readFileSync(runMd, 'utf8') === shipped, 'the 1.0.67 run.md was refreshed');
+  // 3. doctor: harness-only changes are a note; a lab install newer than the release says so
+  commit(p, 'harness');
+  fs.appendFileSync(path.join(p, 'AGENTS.md'), '\n');
+  let doc = node(p, ['.harness/doctor.mjs']).stdout;
+  assert(/harness files not committed yet \(AGENTS\.md\)/.test(doc) && !/Your folder has uncommitted changes/.test(doc), 'harness-only change is a note: ' + doc);
+  fs.appendFileSync(path.join(p, 'README.md'), 'y\n');
+  doc = node(p, ['.harness/doctor.mjs']).stdout;
+  assert(/Your folder has uncommitted changes \(.*README\.md/.test(doc), 'the person\'s own change still warns, with its name');
+  const rel = path.join(p, 'release.json'); fs.writeFileSync(rel, JSON.stringify({ version: '1.0.0' }));
+  doc = node(p, ['.harness/doctor.mjs'], { HARNESS_OFFLINE: '', HARNESS_UPDATE_URL: rel }).stdout;
+  assert(/is newer than the latest release \(1\.0\.0\)/.test(doc) && !/is the latest release/.test(doc), 'lab install: ' + doc);
+  // 4. a scope violation is diagnosed as one (the check never ran)
+  const { diagnoseVerifyFailure } = await import(pathToFileURL(path.join(REPO, '.harness', 'lib', 'common.mjs')).href);
+  const dg = diagnoseVerifyFailure("Violations:\n  docs/s.md: not inside any lead's assigned files");
+  assert(dg.category === 'SCOPE_VIOLATION' && /No check ran/.test(dg.hint), JSON.stringify(dg));
+  // 5. top-level Go code gets owners at install; config files do not; brief warns about a file no lead owns
+  const go = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-go-'));
+  g(go, 'init', '-q');
+  fs.writeFileSync(path.join(go, 'go.mod'), 'module x\n\ngo 1.22\n'); fs.writeFileSync(path.join(go, 'main.go'), 'package main\nfunc main(){}\n');
+  fs.writeFileSync(path.join(go, 'main_test.go'), 'package main\n'); fs.writeFileSync(path.join(go, 'eslint.config.js'), 'module.exports={}\n');
+  commit(go, 'base');
+  install(go);
+  const scope = (id) => json(path.join(go, '.harness', 'team.json')).members.find((m) => m.id === id).scope;
+  assert(scope('lead-dev').includes('main.go') && scope('lead-qa').includes('main_test.go') && ![...scope('lead-dev'), ...scope('lead-qa')].includes('eslint.config.js'), JSON.stringify([scope('lead-dev'), scope('lead-qa')]));
+  assert(/allowedPaths:.*main\.go/.test(fs.readFileSync(path.join(go, '.harness', 'charter.md'), 'utf8')), 'charter allows main.go');
+  commit(go, 'harness');
+  r = node(go, ['.harness/visible.mjs', 'brief', '--goal', 'lint', '--files', 'eslint.config.js']);
+  assert(/No lead owns eslint\.config\.js/.test(r.stdout) && /team\.mjs adapt-scopes/.test(r.stdout), 'brief warns: ' + r.stdout);
+  const runId = (r.stdout.match(/RUN_ID=(\S+)/) || [])[1];
+  node(go, ['.harness/visible.mjs', 'rollback', runId]);
+  // 6. a lead is told the project's own check, not npm test
+  r = node(go, ['.harness/visible.mjs', 'quick', '--goal', 'say hi', '--files', 'main.go']);
+  assert(/You may check your work with `go test \.\/\.\.\.`/.test(r.stdout) && !/check your work with `npm test`/.test(r.stdout), 'lead prompt uses the real check: ' + r.stdout.slice(-1500));
+  // 7. doctor --guard: each app's call shape is blocked in this project; a broken guard is a failure, not a pass
+  r = node(go, ['.harness/doctor.mjs', '--guard']);
+  assert((r.stdout.match(/✔ (Claude Code|Cursor|Codex|Antigravity) .*: (blocked|let through)/g) || []).length === 8 && /Cursor +shell write to \.env: blocked/.test(r.stdout), 'guard self-test: ' + r.status + r.stdout.slice(r.stdout.indexOf('Guard self')).replace(/\n/g, ' | '));
+  fs.writeFileSync(path.join(go, '.harness', 'hook-guard.mjs'), 'this is not javascript (\n');
+  r = node(go, ['.harness/doctor.mjs', '--guard']);
+  assert(/✖ Claude Code +git status \(must pass\): guard error|✖ .*guard error/.test(r.stdout), 'broken guard fails the self-test: ' + r.stdout.slice(-1200));
+  for (const x of [d, p, go]) fs.rmSync(x, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

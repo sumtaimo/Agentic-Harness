@@ -79,6 +79,7 @@ if (cmd === 'validate') {
   const res = applyAdaptedScopes(ROOT, { dryRun: !apply });
   const l = res.layout;
   const detected = [
+    l.rootCodeFiles?.length ? `top-level code: ${l.rootCodeFiles.join(', ')}` : '',
     l.extraCodeDirs.length ? `code: ${l.extraCodeDirs.join(', ')}` : '',
     l.extraStyleDirs.length ? `styles/ui: ${l.extraStyleDirs.join(', ')}` : '',
     l.extraTestDirs.length ? `tests: ${l.extraTestDirs.join(', ')}` : '',

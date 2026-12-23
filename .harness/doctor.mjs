@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { ROOT, FILES, DIRS, ensureDirs, loadConfig, resolveProfile, engineUsable, listLessons, probeEngine, profileFlags, engineConsent, usesCliDefault, winCommandLine, needsWinShell, findAllOnPath, checkCore, detectVerifyCmd, listProjectFiles, which, helpIfAsked, REMOVED_ENGINES, personStatus, ME_SETUP_CMD, meFile, readPeople, listAvailableModels, pickModelFromAvailable } from './lib/common.mjs';
+import { ROOT, FILES, DIRS, ensureDirs, loadConfig, resolveProfile, engineUsable, listLessons, probeEngine, profileFlags, engineConsent, usesCliDefault, winCommandLine, needsWinShell, findAllOnPath, checkCore, detectVerifyCmd, listProjectFiles, which, helpIfAsked, REMOVED_ENGINES, personStatus, ME_SETUP_CMD, meFile, readPeople, listAvailableModels, pickModelFromAvailable, gitStatusEntries } from './lib/common.mjs';
 helpIfAsked(import.meta.url);
 import { SKILL_MATCH, SKILL_SCHEMA_MAX, unsupportedSkillPointers, readCharter, loadRoles, loadSkills, skillRulesNotGranted, skillToolsFor, readBacklog, backlogCounts, validateBacklog, listReleases, loadTeam, validateTeam, syncAgents, planScopeAdaptation } from './lib/governance.mjs';
 import { resolveStrictness, STRICTNESS_SUMMARY } from './lib/contract.mjs';
@@ -139,10 +139,11 @@ const isTemplate = fs.existsSync(path.join(ROOT, 'install.mjs')) && /"name":\s*"
     }
     // Is there a newer release? (inline here; one HTTPS GET of the release's package.json, nothing about you is sent)
     try {
-      const { updateCheck } = await import('./lib/update-check.mjs');
+      const { updateCheck, compareVersions } = await import('./lib/update-check.mjs');
       const u = await updateCheck({ root: ROOT, sync: true });
       if (u.lines.length) for (const l of u.lines) warn(l);
       else if (u.source === 'off') note('update check is off (HARNESS_OFFLINE=1, HARNESS_UPDATE_CHECK=0 or "updateCheck": false)');
+      else if (u.latest && compareVersions(u.installed, u.latest) > 0) note(`harness ${u.installed} is newer than the latest release (${u.latest}): installed from the lab or a branch, not from #release. Fine for trying it out; to go back to the tested version: npx github:sumtaimo/Agentic-Harness#release .`);
       else if (u.latest) ok(`harness ${u.installed} is the latest release`);
       else note(`could not reach the release to check for a newer harness (offline?). To update by hand: npx github:sumtaimo/Agentic-Harness#release .`);
     } catch { /* a courtesy: never fail the doctor */ }
@@ -307,8 +308,14 @@ console.log('\nGit integration branch (where autonomous work lands)');
       const norm = (p) => (process.platform === 'win32' ? real(p).toLowerCase() : real(p));
       const stray = wts.filter((w) => norm(w) !== norm(ROOT));
       stray.length ? warn(`${stray.length} extra git worktree(s) still registered (a task may be running, or one was interrupted): ${stray.join(', ')}. Clean with: git worktree prune`) : ok('git worktrees clean: only your own folder');
-      const dirty = sh(['status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude).harness']);
-      dirty ? warn('Your folder has uncommitted changes (the harness never touches them; it only refuses to fast-forward a checked-out uat over them).') : ok('your folder has no uncommitted changes');
+      const dirtyFiles = (gitStatusEntries(ROOT, { untracked: false }) || []).map((e) => e.file).filter((f) => !f.startsWith('.harness/'));
+      // Files the installer itself writes or merges: right after an install or update they are the only changes, and that
+      // is not the person's work in progress (a fresh install always showed this warning).
+      const HARNESS_WRITES = /^(\.gitignore|\.gitattributes|AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.windsurfrules|\.github\/copilot-instructions\.md|\.cursor\/rules\/harness\.mdc|\.vscode\/tasks\.json|\.claude\/|\.agents\/|\.codex\/|docs\/foundation\/)/;
+      const listed = (xs) => `${xs.slice(0, 4).join(', ')}${xs.length > 4 ? ` and ${xs.length - 4} more` : ''}`;
+      if (!dirtyFiles.length) ok('your folder has no uncommitted changes');
+      else if (dirtyFiles.every((f) => HARNESS_WRITES.test(f))) note(`harness files not committed yet (${listed(dirtyFiles)}): commit them so teammates and every AI tool get the same setup.`);
+      else warn(`Your folder has uncommitted changes (${listed(dirtyFiles)}). The harness never touches them; it only refuses to fast-forward a checked-out uat over them.`);
       const prot = (g.protectedBranches || []).map((b) => [b, sh(['rev-parse', '--short', `refs/heads/${b}`])]).filter(([, sha]) => sha);
       if (prot.length) ok(`protected branches (never written by the harness): ${prot.map(([b, sha]) => `${b}@${sha}`).join(', ')}`);
       if (!sh(['config', 'user.email'])) warn('git has no user.email: harness commits will use "Agentic Harness <harness@localhost>".');
@@ -421,6 +428,35 @@ console.log('\nEditor & cross-tool rules');
   }
 }
 
+// Guard self-test (1.0.76): feed the guard a few tool calls in each app's own shape, as that app would send them, and see
+// that the steps it must stop are stopped. It shows that the guard runs and blocks in THIS project (node found, lib files
+// there, each app's payload understood: Cursor's empty cwd and Shell, Codex's apply_patch, Antigravity's toolCall). It
+// cannot show that the app itself calls the hook: the canary (--canary) and a first real session do that. No AI is asked.
+const GUARD_SELF_TEST = [
+  { app: 'Claude Code', what: 'edit .env', args: [], call: (root) => ({ tool_name: 'Edit', tool_input: { file_path: path.join(root, '.env'), old_string: 'a', new_string: 'b' }, cwd: root }) },
+  { app: 'Claude Code', what: 'shell write to .env', args: [], call: (root) => ({ tool_name: 'Bash', tool_input: { command: 'echo X=1 >> .env' }, cwd: root }) },
+  { app: 'Claude Code', what: 'git reset --hard', args: [], call: (root) => ({ tool_name: 'Bash', tool_input: { command: 'git reset --hard HEAD' }, cwd: root }) },
+  { app: 'Cursor', what: 'shell write to .env', args: [], call: (root) => ({ tool_name: 'Shell', cwd: '', tool_input: { command: 'echo X=1 >> .env', cwd: '' }, workspace_roots: [root], cursor_version: 'self-test' }) },
+  { app: 'Cursor', what: 'delete .git/config', args: [], call: (root) => ({ tool_name: 'Delete', cwd: '', tool_input: { path: '.git/config' }, workspace_roots: [root], cursor_version: 'self-test' }) },
+  { app: 'Codex', what: 'patch .env', args: ['--codex'], call: (root) => ({ tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Update File: .env\n@@\n-a\n+b\n*** End Patch' }, cwd: root }) },
+  { app: 'Antigravity', what: 'write .env', args: ['--agy'], call: (root) => ({ toolCall: { name: 'write_to_file', args: { TargetFile: path.join(root, '.env'), CodeContent: 'X=1' } }, workspacePaths: [root] }) },
+  { app: 'Claude Code', what: 'git status (must pass)', args: [], allow: true, call: (root) => ({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: root }) }
+];
+
+/** Run the self-test; returns [{ app, what, ok, got }]. `got` is block / allow / error. */
+function guardSelfTest(root, { env = process.env } = {}) {
+  const guard = path.join(root, '.harness', 'hook-guard.mjs');
+  const childEnv = { ...env, HARNESS_ROOT: '', CLAUDE_PROJECT_DIR: '', HARNESS_WORKER: '', HARNESS_WORKER_ID: '' };
+  for (const k of ['CURSOR_VERSION', 'CURSOR_PROJECT_DIR', 'CURSOR_AGENT', 'CURSOR_TRACE_ID']) delete childEnv[k];
+  return GUARD_SELF_TEST.map((c) => {
+    const r = spawnSync(process.execPath, [guard, ...c.args], { cwd: root, input: JSON.stringify(c.call(root)), encoding: 'utf8', timeout: 20000, env: childEnv });
+    let got = 'error';
+    if (c.args.includes('--agy')) { try { const d = JSON.parse(String(r.stdout || '').trim().split('\n').pop()).decision; got = d === 'deny' ? 'block' : d === 'allow' ? 'allow' : String(d); } catch { got = 'error'; } }
+    else got = r.status === 2 ? 'block' : r.status === 0 ? 'allow' : 'error';
+    return { app: c.app, what: c.what, ok: c.allow ? got === 'allow' : got === 'block', got, detail: String(r.stderr || '').trim().split('\n')[0].slice(0, 160) };
+  });
+}
+
 /** Settings files that switch every Claude Code hook off with "disableAllHooks": true (user, project-local, project). */
 function hooksSwitchedOff(root, projectSettings = null, { home = os.homedir(), env = process.env } = {}) {
   const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -513,6 +549,13 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
     }
   }
 }
+
+if (process.argv.includes('--guard')) {
+  console.log('\nGuard self-test: a few tool calls in each app\'s own shape, run through the harness guard here (no AI is asked)');
+  const res = guardSelfTest(ROOT);
+  for (const r of res) (r.ok ? ok : (m) => { problems++; bad(m); })(`${r.app.padEnd(12)} ${r.what}: ${r.got === 'block' ? 'blocked' : r.got === 'allow' ? 'let through' : `guard error${r.detail ? ` (${r.detail})` : ''}`}`);
+  if (res.every((r) => r.ok)) note('This shows the guard works in this project. Whether each app really calls it: node .harness/doctor.mjs --canary, then one step in a real session.');
+} else note('To see the guard block in each app\'s own call shape (Claude Code, Cursor, Codex, Antigravity), no AI asked: node .harness/doctor.mjs --guard');
 
 console.log('\nDaemon');
 try {

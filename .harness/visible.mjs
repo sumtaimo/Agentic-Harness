@@ -185,7 +185,8 @@ function leadPrompt(run, lead, a, roles, skills) {
     run.check?.real ? `\nHow your work is judged: after all leads finish, the controller runs \`${run.check.cmd}\` and only a pass counts. Use the exact file names, names and formats given above, handle the edge cases (empty, error, limits), and never weaken or skip a test to make it pass.` : '',
     sk.length ? `\nMandatory skill rules for you (use only the skills listed here; run a skill's engine/*.mjs script only if your role may run node${runsNode(role) ? ', which yours may' : ', which yours may not: report that step for DEV_ENGINEER instead'}):\n${sk.map((s) => `### ${s.name}\n${s.body}`).join('\n\n')}` : '',
     memory ? `\nRules the user taught (follow them):\n${memory}` : '',
-    (role.allowedTools || []).some((r) => /^Bash\((npm|node)/.test(r)) ? `\nYou may check your work with \`npm test\`${runsNode(role) ? ` or \`node --test\`, and run ${ENGINE_SCRIPTS}` : ''}; do not run other commands.` : '\nYou have no shell; use the file tools only.',
+    // The run's own check, not always `npm test`: a Go or Python project's leads were told to run a command it does not have.
+    (role.allowedTools || []).some((r) => /^Bash\((npm|node)/.test(r)) ? (() => { const cmd = run.check?.real && run.check.cmd ? run.check.cmd : 'npm test'; return `\nYou may check your work with \`${cmd}\`${runsNode(role) ? `${/^(npm|node)\b/.test(cmd) ? ' or `node --test`' : ''}, and run ${ENGINE_SCRIPTS}` : ''}; do not run other commands.`; })() : '\nYou have no shell; use the file tools only.',
     `\nWhen done, reply with a short report (at most 5 lines): files changed, what you did, what you checked, anything you assumed that the orchestrator or another lead must know, anything unresolved. Do not claim you tested something you did not run.${workerCanaryOn(config) ? ` ${canaryInstruction(canaryWord(run.id, lead.id))}` : ''}`
   ].filter(Boolean).join('\n');
 }
@@ -396,6 +397,9 @@ function brief() {
   }).filter(Boolean);
   if (foundStates.length) console.log(`Foundation forms (docs/foundation/, pass by reference for features/UI): ${foundStates.join(', ')}`);
   if (userAllowed.length) console.log(`The human only allows files inside: ${userAllowed.join(', ')}`);
+  // A file no delegable lead owns cannot be assigned: say so now, not at assign (a Go main.go or a Python app.py at the top).
+  const unowned = userAllowed.filter((f) => !run.leads.some((l) => run.delegable.includes(l.id) && leadOwns(l, f, run.leads)));
+  if (unowned.length) console.log(`  ⚠ No lead owns ${unowned.join(', ')}, so assign will refuse it. Preview the fix: node .harness/team.mjs adapt-scopes (it adds the project's own folders and top-level code files to the leads); the owner applies it with --apply.`);
   console.log(`Never allowed: ${charter.forbiddenPaths.join(', ')}${auto && charter.allowedPaths.length ? `\nAutonomous work stays inside: ${charter.allowedPaths.join(', ')}` : ''}`);
   if (run.bugfix) {
     console.log("\nBugfix workflow (Red-Green option): assign lead-qa and lead-dev in ONE assign call (run lead-qa first [Red] to confirm the bug test fails, then run lead-dev [Green] before verify) — or run two separate brief runs — and require Symptom / Root Cause / Blast Radius in lead-dev's report.");

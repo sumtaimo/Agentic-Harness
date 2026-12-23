@@ -126,7 +126,8 @@ function readJsonSafe(file, fallback = null) {
 function resolveRoot(call) {
   const fromEnv = process.env.CLAUDE_PROJECT_DIR || process.env.HARNESS_ROOT;
   if (fromEnv) return path.resolve(fromEnv);
-  const fromCall = call?.cwd || (Array.isArray(call?.workspacePaths) && call.workspacePaths[0]);
+  // Cursor sends "cwd": "" and puts the project in workspace_roots (forum.cursor.com, Sep 2026); Antigravity: workspacePaths.
+  const fromCall = call?.cwd || (Array.isArray(call?.workspacePaths) && call.workspacePaths[0]) || (Array.isArray(call?.workspace_roots) && call.workspace_roots[0]) || process.env.CURSOR_PROJECT_DIR;
   if (fromCall && typeof fromCall === 'string') return path.resolve(fromCall);
   const cwd = process.cwd();
   if (path.basename(cwd).toLowerCase() === '.agents' && fs.existsSync(path.join(cwd, '..', '.harness'))) {
