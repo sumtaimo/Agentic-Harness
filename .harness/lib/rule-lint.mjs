@@ -82,7 +82,6 @@ export function lintRules({ lessons = listLessons(FILES.lessons), me = (() => { 
 //    models and can make them over-apply a rule (Anthropic, "Unhobbling agent harnesses", Dec 2026); a rule that truly
 //    must hold is better as a check (charter, test, hook).
 // These are hints, never errors: shown at `remember` and `lint`, not counted by doctor or session start.
-export const WORDING_KINDS = ['wording-conditional', 'wording-booster'];
 const CONDITIONAL_RE = /^(?:if|when|whenever|in case)\b[^.!?]{3,}?(?:,|\bthen\b)/i;
 const BOOSTER_RE = /\b(?:IMPORTANT|CRITICAL|CRUCIAL|MUST|NEVER|ALWAYS|MANDATORY|ABSOLUTELY|REQUIRED)\b|\b(?:[Bb]e|[Ss]tay) (?:extra|very|super|especially|really) careful\b|!{2,}/;
 export function wordingHints(lessons = []) {
