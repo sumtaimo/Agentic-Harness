@@ -1830,6 +1830,35 @@ const TRIO_CHECK = existsCheck('docs/a.md', 'src/a.js', 'tests/a.test.js');
 const runJson = (d, id) => json(path.join(d, '.harness', 'visible', id, 'run.json'));
 const read = (d, f) => fs.readFileSync(path.join(d, f), 'utf8');
 
+await test('compaction (1.0.80): after "source":"compact" the session note starts with the run, owners, last failure and next command from disk; PreCompact tells the summary what to keep; workers and other sources get neither', () => {
+  const d = sandbox();
+  const hook = (args, input, extra = {}) => spawnSync(process.execPath, ['.harness/hook-session.mjs', '--no-fetch', ...args], { cwd: d, env: { ...env, ...extra }, encoding: 'utf8', input, timeout: 30000 });
+  let pre = hook(['--pre-compact'], '{"hook_event_name":"PreCompact","trigger":"auto"}');
+  assert(pre.status === 0 && /Keep these in the summary/.test(pre.stdout) && /in their own words/.test(pre.stdout) && /tried and rejected/.test(pre.stdout) && /not checked in a browser/.test(pre.stdout) && !/Harness run|harness run V-/.test(pre.stdout), pre.stdout + pre.stderr);
+  let r = hook([], '{"hook_event_name":"SessionStart","source":"compact"}');
+  assert(r.status === 0 && r.stdout.startsWith('[Agentic Harness] This conversation was just compacted') && /No harness run is open/.test(r.stdout) && /This folder has an agentic harness/.test(r.stdout), r.stdout);
+  node(d, ['.harness/plan.mjs', 'add', 'Build the slug helper']); node(d, ['.harness/plan.mjs', 'start']);
+  node(d, ['.harness/plan.mjs', 'note', '--fix', 'use dashes, not underscores']);
+  const id = runIdOf(vis(d, 'brief', '--goal', 'slug helper', '--check', TRIO_CHECK));
+  assert(vis(d, 'assign', id, deleg(trio(), 'slugify(text) -> string')).status === 0, 'assign failed');
+  agentsWrite(d, [['src/a.js', 'code']]);
+  assert(vis(d, 'verify', id).status === 1, 'verify should fail (files missing)');
+  r = hook([], JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact' }));
+  const card = r.stdout.split('[Agentic Harness] This folder')[0];
+  assert(new RegExp(`Harness run ${id} "`).test(card) && /check cycle 1 of 3/.test(card) && /lead-dev owns src\/a\.js: implement it/.test(card) && /lead-qa owns tests\/a\.test\.js/.test(card) && /Interface contract: slugify\(text\) -> string/.test(card) && /Last verify failed:/.test(card) && new RegExp(`Next: node \\.harness/visible\\.mjs verify ${id}`).test(card), card);
+  assert(/Plan step in progress: P1 "Build the slug helper"/.test(card) && /Open fix from the person: use dashes, not underscores/.test(card) && /memory\.mjs remember/.test(card), card);
+  assert(card.length < 2500, `the card must stay short (${card.length} chars)`);
+  r = hook(['--compact'], ''); // the flag gives the same card (other apps, a person at a terminal)
+  assert(new RegExp(`Harness run ${id}`).test(r.stdout.split('[Agentic Harness] This folder')[0]), r.stdout);
+  for (const src of ['startup', 'resume', 'clear']) assert(!/just compacted/.test(hook([], JSON.stringify({ source: src })).stdout), `${src} must not get the compaction card`);
+  assert(!/just compacted/.test(hook([], 'not json').stdout), 'bad input must give the normal note');
+  pre = hook(['--pre-compact'], '{}');
+  assert(new RegExp(`harness run ${id} \\("slug helper", FAILED\\)`).test(pre.stdout) && /plan step in progress: P1/.test(pre.stdout), pre.stdout);
+  assert(hook(['--pre-compact'], '{}', { HARNESS_WORKER: '1' }).stdout === '' && hook([], '{"source":"compact"}', { HARNESS_WORKER: '1' }).stdout === '', 'a harness worker gets nothing');
+  const brief = hook(['--brief'], '{"source":"compact"}');
+  assert(brief.status === 0 && !/just compacted/.test(brief.stdout), '--brief stays the short summary');
+});
+
 await test('editor workflow: brief → assign → agents work → verify → report; prompts carry scope/contract/skills/memory; backlog and session note updated', () => {
   const d = sandbox();
   node(d, ['.harness/memory.mjs', 'remember', 'Always answer in plain English']);

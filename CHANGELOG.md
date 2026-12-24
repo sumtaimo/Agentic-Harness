@@ -10,6 +10,27 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.80 — 2026-12-24
+
+Long sessions get compacted: the editor replaces the chat with a summary, and what lived only in the chat (which run is
+open, who owns which file, the last failure, a rule the person said that nobody saved) is what goes missing first. Notes
+from people who build agent harnesses this autumn point the same way: keep the state on disk, and rebuild the working
+context from it after a compaction instead of trusting the summary.
+- **After a compaction the session note starts with a card read from disk.** Claude Code runs the harness SessionStart
+  hook again after a compaction (`"source": "compact"`); the note now opens with the open run (status and check cycle),
+  which lead owns which files, the done and interface contracts, the last verify failure, the one command that moves the
+  run on, the plan step in progress and the person's open fix notes. It also reminds the AI that a rule said only in the
+  chat is not saved yet. A verified run that still waits for its reviewer counts as open here. `--compact` prints the
+  same card by hand (other apps, or a person checking what an AI would see).
+- **`node .harness/hook-session.mjs --pre-compact`** prints what a compaction summary must keep: the person's rules and
+  corrections in their own words, decisions and rejected approaches with the reason, the run and plan step, which checks
+  passed, failed or were not run, and open questions. Claude Code passes a `PreCompact` hook's output to the summarizer.
+- Who is affected: Claude Code users (and Codex, which runs the same session hook) in long sessions. No config,
+  permission, hook or charter change. Not tried in a real compaction of a real Claude Code session: tested with the
+  hook input Claude Code documents.
+
+**សង្ខេបជាភាសាខ្មែរ:** ពេល Claude Code បង្រួម conversation (compact) session note ឥឡូវចាប់ផ្តើមដោយកាតមួយដែលអានពី disk: run ដែលកំពុងធ្វើ lead ណាកាន់ file ណា check ចុងក្រោយ command បន្ទាប់ និងជំហាន plan។ `--pre-compact` ប្រាប់ថាសេចក្តីសង្ខេបត្រូវរក្សាអ្វីខ្លះ។
+
 ## 1.0.79 — 2026-12-23
 
 This round installed the harness, as a new user would, into four public open-source repositories cloned into a scratch

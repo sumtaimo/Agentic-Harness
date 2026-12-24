@@ -7,6 +7,9 @@
  *   node .harness/hook-session.mjs          full SessionStart context for Claude Code
  *   node .harness/hook-session.mjs --agy    Antigravity SessionStart JSON (`{ injectSteps: [{ systemMessage }] }`)
  *   node .harness/hook-session.mjs --brief  4–8 line summary for Antigravity, Cursor, VS Code, or terminal (read-only)
+ *   node .harness/hook-session.mjs --compact      the full note with the after-compaction card first (Claude Code sends
+ *                                                 "source": "compact" on stdin and gets the card without the flag)
+ *   node .harness/hook-session.mjs --pre-compact  Claude Code PreCompact: what the compaction summary must keep
  *   node .harness/hook-session.mjs --help   print this help and exit 0
  *
  * Silent for harness workers (HARNESS_WORKER=1) and on any problem: a hook must never block a session.
@@ -40,6 +43,22 @@ try {
   helpIfAsked(import.meta.url);
   if (process.env.HARNESS_WORKER === '1') { if (agyMode) console.log('{}'); process.exit(0); }
   const brief = process.argv.includes('--brief');
+  // Compaction (1.0.80). Claude Code pipes the hook's input as JSON on stdin; "source": "compact" means the chat was just
+  // replaced by a summary. Read only when stdin is a pipe (a terminal would wait), and never for --brief or Antigravity.
+  const preCompact = process.argv.includes('--pre-compact');
+  const stdinRaw = (preCompact || (!brief && !agyMode)) && !process.stdin.isTTY ? (() => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } })() : '';
+  const compactMod = await import('./lib/compact.mjs');
+  const compactDeps = async () => {
+    const [{ listVisibleRuns: lr }, planMod] = await Promise.all([import('./lib/handoff.mjs'), import('./lib/plan.mjs')]);
+    let maxCycles = 3; try { maxCycles = loadConfig().maxCycles ?? 3; } catch { /* default */ }
+    let plan = null; try { plan = planMod.planSummary(); } catch { /* no plan */ }
+    return { listRuns: lr, plan, maxCycles };
+  };
+  if (preCompact) { // PreCompact: plain stdout becomes instructions for the compaction summary; it never blocks the compaction
+    console.log(compactMod.preCompactText(await compactDeps()));
+    process.exit(0);
+  }
+  const afterCompact = process.argv.includes('--compact') || compactMod.sessionSource(stdinRaw) === 'compact';
   const noFetch = process.argv.includes('--no-fetch') || process.env.HARNESS_NO_FETCH === '1';
   const { readCharter, readBacklog, backlogCounts, nextReady } = await import('./lib/governance.mjs');
   const { listVisibleRuns } = await import('./lib/handoff.mjs');
@@ -81,6 +100,7 @@ try {
   // A newer harness release (installed projects only; reads a cache, never waits for the network).
   const updateLines = await (async () => { try { return (await (await import('./lib/update-check.mjs')).updateCheck({ root: ROOT })).lines; } catch { return []; } })();
 
+  const compactDepsSync = afterCompact ? await compactDeps() : null;
   if (brief) {
     const briefLines = [
       `[Agentic Harness] Controller: ${pid ? `running (PID ${pid}, ${st.phase || '?'})` : 'NOT running'} | Backlog: READY ${c.READY}, IN_PROGRESS ${c.IN_PROGRESS}, BLOCKED ${c.BLOCKED}, DONE ${c.DONE} | Autopilot: ${charter.autonomous ? 'ON' : 'off'}`
@@ -206,6 +226,7 @@ try {
   }
 
   const lines = [
+    ...(afterCompact ? (() => { try { return compactMod.resumeLines(compactDepsSync); } catch { return []; } })() : []),
     '[Agentic Harness] This folder has an agentic harness (.harness/). Instructions: AGENTS.md.',
     `- Controller: ${pid ? `running (PID ${pid}), phase ${st.phase || '?'}${st.taskTitle ? `, task "${st.taskTitle}"` : ''}` : 'NOT running (start it in the background to work through the harness; see /harness:run)'}`,
     `- Backlog: READY ${c.READY}, IN_PROGRESS ${c.IN_PROGRESS}, DONE ${c.DONE}, BLOCKED ${c.BLOCKED} | inbox ${inboxWaiting} | failed jobs ${count(DIRS.failed)}`,

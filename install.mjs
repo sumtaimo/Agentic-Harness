@@ -804,8 +804,14 @@ else {
         mine.hooks.UserPromptSubmit = mine.hooks.UserPromptSubmit || [];
         const planPresent = JSON.stringify(mine.hooks.UserPromptSubmit).includes('plan.mjs hook');
         if (!planPresent && srcSet.hooks.UserPromptSubmit?.[0]) mine.hooks.UserPromptSubmit.push(srcSet.hooks.UserPromptSubmit[0]);
+        // What a compaction summary must keep (hook-session.mjs --pre-compact, 1.0.80): added once when the template ships it
+        let preCompactAdded = false;
+        if (srcSet.hooks.PreCompact?.[0]) {
+          mine.hooks.PreCompact = mine.hooks.PreCompact || [];
+          if (!JSON.stringify(mine.hooks.PreCompact).includes('hook-session.mjs')) { mine.hooks.PreCompact.push(srcSet.hooks.PreCompact[0]); preCompactAdded = true; }
+        }
         fs.writeFileSync(setPath, JSON.stringify(mine, null, 2) + '\n');
-        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'}${planPresent ? '' : ' + plan reminder'}${matcherUpdated ? ' + Delete in the guard matcher (Cursor)' : ''} into existing .claude/settings.json`);
+        report.push(`merged harness rules${present ? '' : ' + SessionStart hook'}${guardPresent ? '' : ' + PreToolUse guard'}${stopPresent ? '' : ' + Stop gate'}${planPresent ? '' : ' + plan reminder'}${preCompactAdded ? ' + PreCompact note' : ''}${matcherUpdated ? ' + Delete in the guard matcher (Cursor)' : ''} into existing .claude/settings.json`);
       } catch {
         fs.writeFileSync(path.join(target, '.claude', 'settings.harness.json'), JSON.stringify(srcSet, null, 2) + '\n');
         report.push('! .claude/settings.json is not valid JSON — wrote .claude/settings.harness.json; merge it by hand');
