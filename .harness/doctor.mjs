@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /**
  * .harness/doctor.mjs — check this machine is ready, in plain language.
- *   node .harness/doctor.mjs
+ *   node .harness/doctor.mjs            every check, read-only
+ *   node .harness/doctor.mjs --fix      first put back the harness's own hook entries and deny rules that went missing
+ *                                       (and a dead controller's PID file); nothing a project wrote is removed or changed
+ *   node .harness/doctor.mjs --guard    run the guard on a few tool calls in each app's own shape (no AI is asked)
+ *   node .harness/doctor.mjs --canary   ask each installed AI app for the check word in AGENTS.md (a little quota)
  */
 
 import fs from 'node:fs';
@@ -36,6 +40,26 @@ const bad = (m) => console.log(`  ✖ ${m}`);
 let problems = 0;
 
 console.log(`Agentic Harness — doctor\nProject folder: ${ROOT}\n`);
+
+// --fix (1.0.81): put back the harness's own hook entries and deny rules that went missing, and a dead controller's PID file.
+// It only adds the harness's entries; every other finding is left to the person, with the way to do it.
+if (process.argv.includes('--fix')) {
+  const { planHeal, applyHeal } = await import('./lib/heal.mjs');
+  const manifest = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, '.harness', 'MANIFEST.json'), 'utf8')); } catch { return null; } })();
+  const templateRepo = fs.existsSync(path.join(ROOT, 'install.mjs')) && !manifest;
+  const pidAlive = (() => { try { const p = Number(fs.readFileSync(FILES.pid, 'utf8').trim()); if (!Number.isInteger(p) || p <= 0) return false; process.kill(p, 0); return true; } catch (e) { return e.code === 'EPERM' ? true : fs.existsSync(FILES.pid) ? false : null; } })();
+  const plan = planHeal(ROOT, { manifest, isTemplate: templateRepo, pidFile: FILES.pid, pidAlive });
+  console.log('Repair (--fix): the harness\'s own protections');
+  if (templateRepo) console.log('  ℹ This is the template repository: its hook files are the source, so there is nothing to put back.');
+  else if (!manifest) console.log('  ℹ No .harness/MANIFEST.json: the harness was not installed here with install.mjs, so there is no record to repair from.');
+  else if (plan.noRecord) console.log('  ℹ This project was installed before 1.0.81, so MANIFEST.json does not record which hooks the harness wired up. Update the harness first (npx github:sumtaimo/Agentic-Harness#release .), then run --fix again.');
+  const done = applyHeal(plan);
+  for (const d of done) console.log(d.ok ? `  ✔ put back in ${d.file}: ${d.what.join('; ')}${d.after ? ` (${d.after})` : ''}` : `  ✖ could not change ${d.file}: ${d.error}`);
+  if (!done.length && manifest && !plan.noRecord) console.log('  ✔ nothing to put back: every harness hook and deny rule is in place');
+  for (const l of plan.left) console.log(`  ℹ left for you: ${l}`);
+  if (done.some((d) => d.ok && d.file !== '.harness/daemon.pid')) console.log('  ℹ Only harness entries were added. See them with git diff; undo with git checkout -- <file>. Commit them so teammates get them too.');
+  console.log('');
+}
 
 console.log('Basics');
 const major = Number(process.versions.node.split('.')[0]);
@@ -484,7 +508,7 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
       if (!JSON.stringify(hooks.SessionStart || []).includes('hook-session.mjs')) missingH.push('SessionStart (hook-session.mjs)');
       if (!JSON.stringify(hooks.PreToolUse || []).includes('hook-guard.mjs')) missingH.push('PreToolUse (hook-guard.mjs)');
       if (!JSON.stringify(hooks.Stop || []).includes('hook-stop.mjs')) missingH.push('Stop (hook-stop.mjs)');
-      if (missingH.length) warn(`.claude/settings.json is missing hook(s): ${missingH.join(', ')}. Re-install from the template to restore runtime guards.`);
+      if (missingH.length) warn(`.claude/settings.json is missing hook(s): ${missingH.join(', ')}. Put them back: node .harness/doctor.mjs --fix (or re-install from the template).`);
       else ok('.claude/settings.json hooks active: SessionStart, PreToolUse (hook-guard.mjs), Stop (hook-stop.mjs)');
       // 1.0.73: Claude Code 2.1.295+ can block a step when the guard cannot run at all (node missing, a timeout).
       const cg = (hooks.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
@@ -500,7 +524,7 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
         const deny = s.permissions?.deny || [];
         const needDeny = ['Edit(.harness/*.mjs)', 'Edit(.harness/lib/**)', 'Edit(.claude/settings.json)', 'Edit(.agents/hooks.json)'];
         const missingDeny = needDeny.filter((r) => !deny.includes(r));
-        if (missingDeny.length) warn(`.claude/settings.json is missing core/hook deny rule(s): ${missingDeny.join(', ')}. Re-install to harden.`);
+        if (missingDeny.length) warn(`.claude/settings.json is missing core/hook deny rule(s): ${missingDeny.join(', ')}. Put them back: node .harness/doctor.mjs --fix (or re-install).`);
       }
     } catch (e) {
       warn(`.claude/settings.json is not valid JSON (${e.message}); Claude Code runtime hooks will not run`);
@@ -515,7 +539,7 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
       const missingC = [];
       if (!JSON.stringify(h.SessionStart || []).includes('hook-session.mjs')) missingC.push('SessionStart (hook-session.mjs)');
       if (!JSON.stringify(h.PreToolUse || []).includes('hook-guard.mjs')) missingC.push('PreToolUse (hook-guard.mjs --codex)');
-      if (missingC.length) warn(`.codex/hooks.json is missing hook(s): ${missingC.join(', ')}. Re-install with --codex-hooks to restore the Codex guard.`);
+      if (missingC.length) warn(`.codex/hooks.json is missing hook(s): ${missingC.join(', ')}. Put them back: node .harness/doctor.mjs --fix (or re-install with --codex-hooks).`);
       else ok('.codex/hooks.json hooks set: SessionStart, PreToolUse (hook-guard.mjs --codex). Codex runs them once you trust them (/hooks in Codex); not yet tried in a real Codex session');
       // R11 (1.0.71): the guard blocks when it breaks inside node; only Codex itself can block when node cannot start or the hook times out.
       const guards = (h.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
@@ -542,7 +566,7 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
       if (!blob('SessionStart').includes('hook-session.mjs')) missingA.push('SessionStart (hook-session.mjs)');
       if (!blob('PreToolUse').includes('hook-guard.mjs')) missingA.push('PreToolUse (hook-guard.mjs)');
       if (!blob('Stop').includes('hook-stop.mjs')) missingA.push('Stop (hook-stop.mjs)');
-      if (missingA.length) warn(`.agents/hooks.json is missing or has disabled hook(s): ${missingA.join(', ')}. Re-install from the template to restore Antigravity guards.`);
+      if (missingA.length) warn(`.agents/hooks.json is missing or has disabled hook(s): ${missingA.join(', ')}. Put them back: node .harness/doctor.mjs --fix (or re-install from the template); a hook switched off with "enabled": false stays your choice.`);
       else ok('.agents/hooks.json hooks active: SessionStart, PreToolUse (hook-guard.mjs), Stop (hook-stop.mjs)');
     } catch (e) {
       warn(`.agents/hooks.json is not valid JSON (${e.message}); Antigravity runtime hooks will not run`);

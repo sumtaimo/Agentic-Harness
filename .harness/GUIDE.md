@@ -340,6 +340,14 @@ Rules for you when dispatching:
   app's own shape (Claude Code, Cursor's `Shell` with an empty `cwd`, Codex's `apply_patch`, Antigravity's `toolCall`) and
   shows that edits to `.env` and `.git/`, a shell write to `.env` and `git reset --hard` are blocked while `git status`
   passes. It proves the guard runs in this project; the canary and one real session show that the app calls it.
+- **Self-repair (1.0.81, free):** the guard, session note and Stop gate only run while each app's hook file still names
+  them, and those files belong to the project, so a teammate, a tool or an AI can drop an entry with no sign. The installer
+  records what it wired up in `MANIFEST.json` (`"protect"`); `node .harness/doctor.mjs --fix` puts back the harness hook
+  entries and deny rules that went missing in `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json`, and a
+  dead controller's PID file. It only adds the harness's own entries (see them with `git diff`), never touches a file
+  that is not valid JSON, and leaves decisions to the person: a hook switched off with `"enabled": false`,
+  `"disableAllHooks": true`, backups in `.harness/staging/`, edited core files. A project installed before 1.0.81 updates
+  first.
 - On `HALTED_HITL_REQUIRED` or `REJECTED`: do **not** silently retry. The scoped files have
   already been restored. Explain the last error (from the session note, or
   `.harness/failed/<id>-<time>.trace.txt`) and ask the user what to do.

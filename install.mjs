@@ -522,6 +522,7 @@ for (const name of ['product.md', 'domain.md', 'brand.md']) {
 // Fingerprint of the harness core code, so doctor can tell when a project (or an AI in it) edited the template's files.
 const { hashCore, winCommandLine } = await import(pathToFileURL(path.join(target, '.harness', 'lib', 'common.mjs')).href);
 const { expectedAgentFiles, loadRoles, loadTeam, readCharter, validateTeam, applyAdaptedScopes } = await import(pathToFileURL(path.join(target, '.harness', 'lib', 'governance.mjs')).href);
+const healLib = await import(pathToFileURL(path.join(target, '.harness', 'lib', 'heal.mjs')).href);
 const postRoles = loadRoles(path.join(target, '.harness', 'roles'));
 const postConfig = readJsonIf(path.join(target, '.harness', 'config.json')) || {};
 const postCharter = readCharter(path.join(target, '.harness', 'charter.md'));
@@ -633,7 +634,7 @@ const stockAgentsMd = (t) => PAST_AGENTS_MD.has(agentsMdHash(t)) || (PREV_AGENTS
   if (typeof before?.agentsMd === 'string') PREV_AGENTS_MD = before.agentsMd;
   if (before?.stock && typeof before.stock === 'object') PREV_STOCK = before.stock;
   const stock = stockCommandHashes(SRC);
-  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files, agentsMd: agentsMdHash(fs.readFileSync(path.join(SRC, 'AGENTS.md'), 'utf8')), stock }, null, 2)}
+  fs.writeFileSync(path.join(target, '.harness', 'MANIFEST.json'), `${JSON.stringify({ template: 'agentic-harness', version, installedAt: same ? before.installedAt : new Date().toISOString(), note: 'Fingerprints of the harness core code from the template. Do not edit: doctor compares them; re-install to update.', files, agentsMd: agentsMdHash(fs.readFileSync(path.join(SRC, 'AGENTS.md'), 'utf8')), stock, protect: healLib.protectionSpec(SRC) }, null, 2)}
 `);
   report.push('wrote  .harness/MANIFEST.json (fingerprints of the harness core)');
 }
@@ -920,7 +921,7 @@ let codexHooksWritten = false;
 {
   const setPath = path.join(target, '.claude', 'settings.json');
   // Only Edit(path) rules exist for files: Claude Code applies them to every file-editing tool (Edit, Write, ...). A Write(path) rule is reported as invalid.
-  const CORE_DENY = ['Edit(.harness/*.mjs)', 'Edit(.harness/lib/**)', 'Edit(.harness/MANIFEST.json)', 'Edit(.claude/settings.json)', 'Edit(.agents/hooks.json)'];
+  const CORE_DENY = [...healLib.CORE_DENY]; // one list, shared with doctor --fix (lib/heal.mjs)
   if (codexHooksWritten || (() => { try { return fs.readFileSync(path.join(target, '.codex', 'hooks.json'), 'utf8').includes('hook-guard.mjs'); } catch { return false; } })()) CORE_DENY.push('Edit(.codex/hooks.json)');
   try {
     const s = JSON.parse(fs.readFileSync(setPath, 'utf8'));

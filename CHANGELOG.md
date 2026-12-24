@@ -10,6 +10,24 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.81 — 2026-12-24
+
+- **`node .harness/doctor.mjs --fix` repairs the harness's own protections.** The guard, the session note and the Stop
+  gate only run while each app's hook file still names them, and the deny rules only hold while they are still in
+  `.claude/settings.json`. Those files belong to the project, so a teammate, another tool or an AI can drop an entry and
+  the harness then runs unguarded with no sign (doctor only warned and said to re-install). The installer now records
+  what it wired up in `MANIFEST.json` (`"protect"`), and `--fix` puts back the missing harness hook entries and deny
+  rules in `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json`, plus the PID file a dead controller
+  left behind. It only adds the harness's own entries: the project's own hooks and rules stay, a file that is not valid
+  JSON is not touched, and decisions stay with the person (a hook switched off with `"enabled": false`,
+  `"disableAllHooks": true`, staging backups, edited core files), each with the way to do it.
+- doctor's missing-hook warnings now name `--fix`. The installer and `--fix` share one list of core deny rules.
+- Who is affected: every project after its next update (the record is written by the install). No config, permission,
+  hook or charter default change. Codex asks you to trust a restored Codex hook once (`/hooks`). Not tried in a real
+  project.
+
+**សង្ខេបជាភាសាខ្មែរ:** `node .harness/doctor.mjs --fix` ដាក់ hook និង deny rule របស់ harness ដែលបាត់ចូលវិញ (Claude Code, Codex, Antigravity) និងលុប PID file របស់ controller ដែលស្លាប់។ វាមិនលុប ឬប្តូរអ្វីដែល project សរសេរទេ។
+
 ## 1.0.80 — 2026-12-24
 
 Long sessions get compacted: the editor replaces the chat with a summary, and what lived only in the chat (which run is

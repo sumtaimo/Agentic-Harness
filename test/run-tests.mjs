@@ -9107,5 +9107,49 @@ await test('1.0.79 layouts from real public repos: a doc/ folder with code is a 
   fs.rmSync(d, { recursive: true, force: true });
 });
 
+await test('1.0.81 doctor --fix: puts back the harness hooks and deny rules a project lost (Claude Code, Codex, Antigravity) and a dead PID file; keeps everything the project wrote; leaves decisions to the person', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-heal-'));
+  spawnSync('git', ['init', '-q'], { cwd: d });
+  const inst = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
+  assert(inst.status === 0, inst.stdout + inst.stderr);
+  const man = json(path.join(d, '.harness', 'MANIFEST.json'));
+  assert(man.protect?.claude?.hooks?.PreToolUse?.length && man.protect.claude.deny.includes('Edit(.env)') && man.protect.codex?.hooks?.PreToolUse && man.protect.agents?.entry?.SessionStart, 'MANIFEST records what was wired up: ' + JSON.stringify(man.protect).slice(0, 300));
+  const doc = (...a) => spawnSync(process.execPath, ['.harness/doctor.mjs', ...a], { cwd: d, env, encoding: 'utf8', timeout: 120000 });
+  let r = doc('--fix');
+  assert(/nothing to put back/.test(r.stdout), 'a fresh install needs nothing: ' + r.stdout.split('Basics')[0]);
+  // A teammate's tool rewrote the files: guard, Stop gate and two deny rules gone; the project's own hook and rule stay
+  const sp = path.join(d, '.claude', 'settings.json'); const s = json(sp);
+  s.hooks.PreToolUse = [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node scripts/my-own-check.js' }] }];
+  delete s.hooks.Stop;
+  s.permissions.deny = s.permissions.deny.filter((x) => x !== 'Edit(.env)' && x !== 'Edit(.harness/lib/**)').concat('Bash(curl:*)');
+  fs.writeFileSync(sp, JSON.stringify(s, null, 2));
+  const cp = path.join(d, '.codex', 'hooks.json'); const c = json(cp); delete c.hooks.PreToolUse; fs.writeFileSync(cp, JSON.stringify(c, null, 2));
+  const ap = path.join(d, '.agents', 'hooks.json'); const a = json(ap); delete a['agentic-harness'].Stop; a.mine = { SessionStart: [{ type: 'command', command: 'echo hi' }] }; fs.writeFileSync(ap, JSON.stringify(a, null, 2));
+  fs.writeFileSync(path.join(d, '.harness', 'daemon.pid'), '999999');
+  assert(/missing hook\(s\): PreToolUse \(hook-guard\.mjs\), Stop/.test(doc().stdout) && /doctor\.mjs --fix/.test(doc().stdout), 'plain doctor names the gap and the fix');
+  r = doc('--fix');
+  assert(/put back in \.claude\/settings\.json: PreToolUse hook \(hook-guard\.mjs\); Stop hook \(hook-stop\.mjs\); deny rule\(s\) Edit\(\.env\), Edit\(\.harness\/lib\/\*\*\)/.test(r.stdout), r.stdout.split('Basics')[0]);
+  assert(/put back in \.codex\/hooks\.json: PreToolUse hook \(hook-guard\.mjs\).*\/hooks in Codex/.test(r.stdout) && /put back in \.agents\/hooks\.json: Stop hook \(hook-stop\.mjs\)/.test(r.stdout) && /put back in \.harness\/daemon\.pid/.test(r.stdout), r.stdout.split('Basics')[0]);
+  const s2 = json(sp);
+  assert(JSON.stringify(s2.hooks.PreToolUse).includes('my-own-check.js') && JSON.stringify(s2.hooks.PreToolUse).includes('hook-guard.mjs') && s2.permissions.deny.includes('Bash(curl:*)') && s2.permissions.deny.includes('Edit(.env)'), 'the project\'s own hook and rule must stay next to the restored ones');
+  assert(json(ap).mine && JSON.stringify(json(ap)['agentic-harness'].Stop).includes('hook-stop.mjs') && JSON.stringify(json(cp).hooks.PreToolUse).includes('hook-guard.mjs --codex') && !fs.existsSync(path.join(d, '.harness', 'daemon.pid')), 'codex/agents/pid repaired');
+  r = doc();
+  assert(!/missing hook|missing core\/hook deny/.test(r.stdout), 'doctor is clean after the fix: ' + r.stdout);
+  assert(/nothing to put back/.test(doc('--fix').stdout), 'a second --fix changes nothing');
+  // Decisions stay with the person: a hook switched off, "disableAllHooks", a file that is not JSON
+  a['agentic-harness'].enabled = false; fs.writeFileSync(ap, JSON.stringify(a, null, 2));
+  fs.writeFileSync(sp, JSON.stringify({ ...json(sp), disableAllHooks: true }, null, 2));
+  fs.writeFileSync(cp, '{ broken');
+  r = doc('--fix');
+  assert(/left for you: \.claude\/settings\.json has "disableAllHooks": true/.test(r.stdout) && /left for you: \.codex\/hooks\.json is not valid JSON/.test(r.stdout) && /left for you: \.agents\/hooks\.json: the harness hooks are switched off/.test(r.stdout), r.stdout.split('Basics')[0]);
+  assert(fs.readFileSync(cp, 'utf8') === '{ broken' && json(sp).disableAllHooks === true && json(ap)['agentic-harness'].enabled === false, 'nothing the person decided was changed');
+  // Installed before 1.0.81: no record, so nothing is guessed
+  const m2 = json(path.join(d, '.harness', 'MANIFEST.json')); delete m2.protect; fs.writeFileSync(path.join(d, '.harness', 'MANIFEST.json'), JSON.stringify(m2));
+  assert(/installed before 1\.0\.81/.test(doc('--fix').stdout), 'an older project is told to update first');
+  // The template itself has nothing to put back
+  assert(/This is the template repository/.test(spawnSync(process.execPath, ['.harness/doctor.mjs', '--fix'], { cwd: REPO, env, encoding: 'utf8', timeout: 120000 }).stdout), 'template run');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
