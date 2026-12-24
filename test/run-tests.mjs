@@ -9113,14 +9113,15 @@ await test('1.0.81 doctor --fix: puts back the harness hooks and deny rules a pr
   const inst = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1' } });
   assert(inst.status === 0, inst.stdout + inst.stderr);
   const man = json(path.join(d, '.harness', 'MANIFEST.json'));
-  assert(man.protect?.claude?.hooks?.PreToolUse?.length && man.protect.claude.deny.includes('Edit(.env)') && man.protect.codex?.hooks?.PreToolUse && man.protect.agents?.entry?.SessionStart, 'MANIFEST records what was wired up: ' + JSON.stringify(man.protect).slice(0, 300));
+  assert(JSON.stringify(json(path.join(d, '.claude', 'settings.json')).hooks.PreCompact || []).includes('hook-session.mjs --pre-compact'), 'a new install gets the PreCompact hook (1.0.82)');
+  assert(man.protect?.claude?.hooks?.PreCompact?.length && man.protect?.claude?.hooks?.PreToolUse?.length && man.protect.claude.deny.includes('Edit(.env)') && man.protect.codex?.hooks?.PreToolUse && man.protect.agents?.entry?.SessionStart, 'MANIFEST records what was wired up: ' + JSON.stringify(man.protect).slice(0, 300));
   const doc = (...a) => spawnSync(process.execPath, ['.harness/doctor.mjs', ...a], { cwd: d, env, encoding: 'utf8', timeout: 120000 });
   let r = doc('--fix');
   assert(/nothing to put back/.test(r.stdout), 'a fresh install needs nothing: ' + r.stdout.split('Basics')[0]);
   // A teammate's tool rewrote the files: guard, Stop gate and two deny rules gone; the project's own hook and rule stay
   const sp = path.join(d, '.claude', 'settings.json'); const s = json(sp);
   s.hooks.PreToolUse = [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node scripts/my-own-check.js' }] }];
-  delete s.hooks.Stop;
+  delete s.hooks.Stop; delete s.hooks.PreCompact;
   s.permissions.deny = s.permissions.deny.filter((x) => x !== 'Edit(.env)' && x !== 'Edit(.harness/lib/**)').concat('Bash(curl:*)');
   fs.writeFileSync(sp, JSON.stringify(s, null, 2));
   const cp = path.join(d, '.codex', 'hooks.json'); const c = json(cp); delete c.hooks.PreToolUse; fs.writeFileSync(cp, JSON.stringify(c, null, 2));
@@ -9128,13 +9129,17 @@ await test('1.0.81 doctor --fix: puts back the harness hooks and deny rules a pr
   fs.writeFileSync(path.join(d, '.harness', 'daemon.pid'), '999999');
   assert(/missing hook\(s\): PreToolUse \(hook-guard\.mjs\), Stop/.test(doc().stdout) && /doctor\.mjs --fix/.test(doc().stdout), 'plain doctor names the gap and the fix');
   r = doc('--fix');
-  assert(/put back in \.claude\/settings\.json: PreToolUse hook \(hook-guard\.mjs\); Stop hook \(hook-stop\.mjs\); deny rule\(s\) Edit\(\.env\), Edit\(\.harness\/lib\/\*\*\)/.test(r.stdout), r.stdout.split('Basics')[0]);
+  assert(/put back in \.claude\/settings\.json: PreToolUse hook \(hook-guard\.mjs\); Stop hook \(hook-stop\.mjs\); PreCompact hook \(hook-session\.mjs\); deny rule\(s\) Edit\(\.env\), Edit\(\.harness\/lib\/\*\*\)/.test(r.stdout), r.stdout.split('Basics')[0]);
   assert(/put back in \.codex\/hooks\.json: PreToolUse hook \(hook-guard\.mjs\).*\/hooks in Codex/.test(r.stdout) && /put back in \.agents\/hooks\.json: Stop hook \(hook-stop\.mjs\)/.test(r.stdout) && /put back in \.harness\/daemon\.pid/.test(r.stdout), r.stdout.split('Basics')[0]);
   const s2 = json(sp);
   assert(JSON.stringify(s2.hooks.PreToolUse).includes('my-own-check.js') && JSON.stringify(s2.hooks.PreToolUse).includes('hook-guard.mjs') && s2.permissions.deny.includes('Bash(curl:*)') && s2.permissions.deny.includes('Edit(.env)'), 'the project\'s own hook and rule must stay next to the restored ones');
   assert(json(ap).mine && JSON.stringify(json(ap)['agentic-harness'].Stop).includes('hook-stop.mjs') && JSON.stringify(json(cp).hooks.PreToolUse).includes('hook-guard.mjs --codex') && !fs.existsSync(path.join(d, '.harness', 'daemon.pid')), 'codex/agents/pid repaired');
   r = doc();
-  assert(!/missing hook|missing core\/hook deny/.test(r.stdout), 'doctor is clean after the fix: ' + r.stdout);
+  assert(!/missing hook|missing core\/hook deny|no PreCompact hook/.test(r.stdout), 'doctor is clean after the fix: ' + r.stdout);
+  { const t = json(sp); delete t.hooks.PreCompact; fs.writeFileSync(sp, JSON.stringify(t, null, 2)); }
+  assert(/no PreCompact hook/.test(doc().stdout), 'doctor notes a missing PreCompact hook');
+  const up = spawnSync(process.execPath, [path.join(REPO, 'install.mjs'), d, '--no-auto-assign'], { encoding: 'utf8', env: { ...env, HARNESS_OFFLINE: '1', HARNESS_VERBOSE: '1' } });
+  assert(up.status === 0 && JSON.stringify(json(sp).hooks.PreCompact || []).includes('--pre-compact') && JSON.stringify(json(sp).hooks.PreToolUse).includes('my-own-check.js'), 'an update merges PreCompact and keeps the project\'s own hook: ' + up.stdout);
   assert(/nothing to put back/.test(doc('--fix').stdout), 'a second --fix changes nothing');
   // Decisions stay with the person: a hook switched off, "disableAllHooks", a file that is not JSON
   a['agentic-harness'].enabled = false; fs.writeFileSync(ap, JSON.stringify(a, null, 2));

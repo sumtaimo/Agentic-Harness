@@ -10,6 +10,21 @@ npx github:sumtaimo/Agentic-Harness#release .
 The installer keeps your `config.json`, charter, team, backlog and memory; it replaces the harness core and prints
 the entries newer than the version you had.
 
+## 1.0.82 — 2026-12-24
+
+- **Claude Code gets a `PreCompact` hook (owner's yes, 2026-12-24).** Before Claude Code compacts a long chat, the hook
+  (`node .harness/hook-session.mjs --pre-compact`, from 1.0.80) tells the summary to keep the person's rules and
+  corrections in their own words, decisions and rejected approaches, the open run and plan step, and which checks did
+  not pass. It never blocks a compaction. New installs get it, an update adds it to an existing `.claude/settings.json`
+  (the project's own hooks stay), and `doctor --fix` puts it back when it goes missing; doctor notes when it is absent.
+- **Default change:** a new hook in `.claude/settings.json`. Undo: remove the `"PreCompact"` entry from
+  `.claude/settings.json` (an update or `doctor --fix` adds it again; keep the change by leaving out the entry after each
+  update, or tell the template owner).
+- Who is affected: Claude Code users, after the next update. No config, permission or charter change. Not tried in a
+  real compaction of a real Claude Code session.
+
+**សង្ខេបជាភាសាខ្មែរ:** project មាន hook PreCompact ក្នុង `.claude/settings.json` (អ្នកយល់ព្រមថ្ងៃ 24 ធ្នូ)។ មុន compact វាប្រាប់សេចក្តីសង្ខេបឲ្យរក្សាច្បាប់ និងការសម្រេចចិត្ត។ ដកវិញ: លុប entry `"PreCompact"`។
+
 ## 1.0.81 — 2026-12-24
 
 - **`node .harness/doctor.mjs --fix` repairs the harness's own protections.** The guard, the session note and the Stop

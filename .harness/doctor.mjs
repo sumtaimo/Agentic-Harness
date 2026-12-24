@@ -510,6 +510,7 @@ console.log('\nRuntime guards & hooks (Claude Code, Cursor, Codex, Antigravity)'
       if (!JSON.stringify(hooks.Stop || []).includes('hook-stop.mjs')) missingH.push('Stop (hook-stop.mjs)');
       if (missingH.length) warn(`.claude/settings.json is missing hook(s): ${missingH.join(', ')}. Put them back: node .harness/doctor.mjs --fix (or re-install from the template).`);
       else ok('.claude/settings.json hooks active: SessionStart, PreToolUse (hook-guard.mjs), Stop (hook-stop.mjs)');
+      if (!missingH.length && !JSON.stringify(hooks.PreCompact || []).includes('hook-session.mjs')) note('no PreCompact hook (1.0.82): before Claude Code compacts a long chat, it tells the summary to keep the person\'s rules, decisions and the open run. Add it: node .harness/doctor.mjs --fix');
       // 1.0.73: Claude Code 2.1.295+ can block a step when the guard cannot run at all (node missing, a timeout).
       const cg = (hooks.PreToolUse || []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : [])).filter((x) => String(x?.command || '').includes('hook-guard.mjs'));
       if (cg.length && cg.every((x) => x.onFailure === 'block')) ok('Claude Code guard fails closed: onFailure is "block" (needs Claude Code 2.1.295 or newer)');

@@ -1,21 +1,21 @@
 # Handoff
 
-<!-- harness-handoff {"at":"2026-12-24T11:07:28.111Z","from":"cloud","to":"local","branch":"claude/project-thread-7sm2og","head":"25f8dccaf0c72fcaf7dce5d9aa58b3704fdd9c11","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
-Written 2026-12-24 11:07 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
+<!-- harness-handoff {"at":"2026-12-24T11:43:53.032Z","from":"cloud","to":"local","branch":"claude/project-thread-7sm2og","head":"c13c92cdb3068eeb016d4c910ae46015814db3eb","host":"vm","plan":{"done":19,"total":19,"current":null,"currentTitle":""}} -->
+Written 2026-12-24 11:43 (UTC+00:00) by the cloud agent, for the local agent. Replaced by the next handoff (git keeps the old ones).
 
 ## Where things are
 
-- Branch: claude/project-thread-7sm2og at 25f8dccaf (no upstream: nothing is pushed)
-- Uncommitted changes (1), which the other side will NOT see until committed and pushed: .harness/memory/ROADMAP.md
+- Branch: claude/project-thread-7sm2og at c13c92cdb (no upstream: nothing is pushed)
+- Uncommitted changes (6), which the other side will NOT see until committed and pushed: .claude/settings.json, .harness/GUIDE.md, .harness/doctor.mjs, CHANGELOG.md, package.json, test/run-tests.mjs
 - Plan: 19/19 step(s) done
 
 ## Next step
 
-Owner: try 1.0.80-1.0.81 in a real project (a long session that compacts; node .harness/doctor.mjs --fix after an update), then release
+Owner: try 1.0.80-1.0.82 in a real project (a long Claude Code session that compacts; node .harness/doctor.mjs --fix after an update), then release
 
 ## Notes from the last agent
 
-1.0.80 compaction card + hook-session --pre-compact; 1.0.81 doctor --fix with MANIFEST protect record. PreCompact hook entry in .claude/settings.json waits on the owner's yes (default change). ROADMAP R19-R21 added. test 299+20, audit 27.
+1.0.80 compaction card + --pre-compact; 1.0.81 doctor --fix (MANIFEST protect record); 1.0.82 PreCompact hook in .claude/settings.json at the owner's yes (undo: remove the PreCompact entry). ROADMAP R19-R21. test 299+20, audit 27.
 
 ## Who does what
 
